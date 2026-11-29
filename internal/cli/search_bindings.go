@@ -58,7 +58,7 @@ func searchInput(cmd *cobra.Command, args []string, _ *app) (json.RawMessage, se
 
 // hitFieldNames sind die Felder eines Treffers (SearchHitOutput).
 var hitFieldNames = []string{"id", "account", "thread_id", "date", "from", "subject", "snippet", "flags", "has_attachments",
-	"deleted_remote", "score", "cursor"}
+	"has_photos", "deleted_remote", "score", "cursor"}
 
 // hitFields liest --fields (kommagetrennt) und prüft die Namen.
 func hitFields(s string) ([]string, error) {
@@ -202,6 +202,9 @@ func renderSearch(w io.Writer, out any) error {
 			subject := cut(h.Subject, 80)
 			if h.HasAttachments {
 				subject += " [attachment]"
+			}
+			if h.HasPhotos {
+				subject += " [photo]" // A13 Teil 2: inline oder als Anhang
 			}
 			if len(h.Tags) > 0 {
 				subject += " [" + strings.Join(h.Tags, ", ") + "]"

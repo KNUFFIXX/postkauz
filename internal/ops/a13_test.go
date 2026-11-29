@@ -132,3 +132,30 @@ func TestA13PushConnectionFailure(t *testing.T) {
 		t.Fatalf("after push = %+v", d)
 	}
 }
+
+// A13 Teil 2 (b): messages.get nennt has_photos und je Bild image,
+// attachments.list ebenso, messages.search und threads.get has_photos; die
+// Ausgaben passen zu den Schemas (der Executor prüft sie).
+func TestA13PhotoOutputs(t *testing.T) {
+	e := newDraftEnv(t, false)
+	e.exec(t, `INSERT INTO attachments(message_id, part_id, filename, content_type, declared_type, size, inline)
+		VALUES (1, '9', 'IMG_1.jpg', 'image/jpeg', 'image/jpeg', 43008, 1), (1, '10', 'logo.png', 'image/png', 'image/png', 3000, 1)`)
+	m := e.must(t, assistant, "messages.get", map[string]any{"id": 1}).(MessageOutput)
+	var imgs []string
+	for _, a := range m.Attachments {
+		imgs = append(imgs, a.Image)
+	}
+	if !m.HasPhotos || !slices.Contains(imgs, "photo") || !slices.Contains(imgs, "other") {
+		t.Fatalf("messages.get: has_photos %v, images %q", m.HasPhotos, imgs)
+	}
+	l := e.must(t, assistant, "attachments.list", map[string]any{"message": 1}).(AttachmentsListOutput)
+	n := 0
+	for _, a := range l.Attachments {
+		if a.Image != "" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("attachments.list: %+v", l.Attachments)
+	}
+}

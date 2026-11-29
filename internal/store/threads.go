@@ -367,9 +367,11 @@ type ThreadMessage struct {
 	Seen           bool
 	Flagged        bool
 	HasAttachments bool
-	Snippet        string
-	DeletedRemote  bool
-	RemoteStatus   string // present | imported_only | deleted_remote (A4)
+	// HasPhotos: mindestens ein Foto, inline oder als Anhang (A13 Teil 2).
+	HasPhotos     bool
+	Snippet       string
+	DeletedRemote bool
+	RemoteStatus  string // present | imported_only | deleted_remote (A4)
 }
 
 // ThreadByID liefert einen Thread und seine Nachrichten nach Datum.
@@ -393,8 +395,9 @@ func (s *SQLite) ThreadByID(ctx context.Context, id int64) (Thread, []ThreadMess
 		t.LastDate = time.UnixMilli(last.Int64).UTC()
 	}
 	_ = json.Unmarshal([]byte(parts), &t.Participants)
-	rows, err := s.db.QueryContext(ctx, `SELECT id, `+msgDate+`, from_addr, subject, flag_seen, flag_flagged, has_attachments,
-		snippet, deleted_remote_at, `+remoteStatusExpr+` FROM messages m WHERE thread_id = ? ORDER BY `+msgDate+`, id`, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT m.id, `+msgDate+`, m.from_addr, m.subject, m.flag_seen, m.flag_flagged,
+		m.has_attachments, `+hasPhotosSQL+`, m.snippet, m.deleted_remote_at, `+remoteStatusExpr+`
+		FROM messages m WHERE m.thread_id = ? ORDER BY `+msgDate+`, m.id`, id)
 	if err != nil {
 		return t, nil, err
 	}
@@ -403,14 +406,14 @@ func (s *SQLite) ThreadByID(ctx context.Context, id int64) (Thread, []ThreadMess
 	for rows.Next() {
 		var m ThreadMessage
 		var d, del sql.NullInt64
-		var seen, flagged, att int
-		if err := rows.Scan(&m.ID, &d, &m.From, &m.Subject, &seen, &flagged, &att, &m.Snippet, &del, &m.RemoteStatus); err != nil {
+		var seen, flagged, att, photos int
+		if err := rows.Scan(&m.ID, &d, &m.From, &m.Subject, &seen, &flagged, &att, &photos, &m.Snippet, &del, &m.RemoteStatus); err != nil {
 			return t, nil, err
 		}
 		if d.Valid {
 			m.Date = time.UnixMilli(d.Int64).UTC()
 		}
-		m.Seen, m.Flagged, m.HasAttachments, m.DeletedRemote = seen == 1, flagged == 1, att == 1, del.Valid
+		m.Seen, m.Flagged, m.HasAttachments, m.HasPhotos, m.DeletedRemote = seen == 1, flagged == 1, att == 1, photos == 1, del.Valid
 		out = append(out, m)
 	}
 	return t, out, rows.Err()

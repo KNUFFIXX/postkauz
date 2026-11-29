@@ -217,10 +217,16 @@ func operator(key, val string, quoted, neg bool, loc *time.Location) (*Term, *Fi
 	case "from", "to", "subject":
 		return &Term{Text: v, Field: key, Phrase: quoted, Negated: neg}, nil, nil
 	case "has":
-		if lv == "attachment" || lv == "attachments" {
+		switch lv {
+		case "attachment", "attachments":
 			return nil, &Filter{Kind: "has_attachment", Negated: neg}, nil
+		case "photo", "photos", "image", "images":
+			// A13 Teil 2 (c): Foto inline oder als Anhang (Handy-Apps
+			// schicken Fotos oft inline, dann ist has:attachment falsch).
+			return nil, &Filter{Kind: "has_photo", Negated: neg}, nil
 		}
-		return nil, nil, qerr("has: only has:attachment is supported")
+		return nil, nil, qerr("has: use has:attachment (Content-Disposition attachment) or has:photo " +
+			"(a photo inline or attached; also has:photos, has:image, has:images)")
 	case "is":
 		canon := map[string]string{"unread": "unread", "read": "read", "seen": "read", "flagged": "flagged",
 			"starred": "flagged", "answered": "answered", "draft": "draft", "scheduled": "scheduled"}[lv]

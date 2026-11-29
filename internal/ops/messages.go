@@ -95,7 +95,10 @@ type MessageOutput struct {
 	Flags          []string `json:"flags"` // seen, flagged, answered, draft
 	Keywords       []string `json:"keywords"`
 	HasAttachments bool     `json:"has_attachments"`
-	DeletedRemote  bool     `json:"deleted_remote"`
+	// HasPhotos: mindestens ein Foto, inline oder als Anhang (A13 Teil 2;
+	// image der Anhänge).
+	HasPhotos     bool `json:"has_photos"`
+	DeletedRemote bool `json:"deleted_remote"`
 	// RemoteStatus (A4, T1b): present (mindestens eine Serverkopie),
 	// imported_only (nur importiert) oder deleted_remote (auf dem Server
 	// gelöscht); deleted_remote allein liest sich bei Importen falsch.
@@ -160,7 +163,7 @@ func MessagesGet(accounts AccountRepo, msgs MessageRepo, blobs BlobReader) Opera
     "size": {"type": "integer"},
     "flags": {"type": "array", "items": {"type": "string", "enum": ["seen", "flagged", "answered", "draft"]}},
     "keywords": {"type": "array", "items": {"type": "string"}},
-    "has_attachments": {"type": "boolean"}, "deleted_remote": {"type": "boolean"}, "remote_status": {"type": "string", "enum": ["present", "imported_only", "deleted_remote"]},
+    "has_attachments": {"type": "boolean", "description": "Content-Disposition attachment only; photos from phone apps often come inline, see has_photos"}, "has_photos": {"type": "boolean", "description": "at least one photo, inline or attached (not a logo or icon)"}, "deleted_remote": {"type": "boolean"}, "remote_status": {"type": "string", "enum": ["present", "imported_only", "deleted_remote"]},
     "tags": {"type": "array", "items": {"type": "string"}, "description": "local tags (tag add)"},
     "pending_flags": {"type": "boolean", "description": "a change by mark is in the archive but not yet on the server"},
     "scheduled_for": {"type": "string", "format": "date-time", "description": "scheduled in the mail client for this time; not sent yet"},
@@ -181,7 +184,7 @@ func MessagesGet(accounts AccountRepo, msgs MessageRepo, blobs BlobReader) Opera
     "attachments": {"type": "array", "items": ` + attachmentSchema + `}
   },
   "required": ["untrusted", "source", "notice", "id", "account", "subject", "from", "to", "cc", "size", "flags", "keywords",
-    "has_attachments", "deleted_remote", "remote_status", "tags", "pending_flags", "mailboxes", "hidden_text_removed", "alternative_mismatch", "truncated", "auth",
+    "has_attachments", "has_photos", "deleted_remote", "remote_status", "tags", "pending_flags", "mailboxes", "hidden_text_removed", "alternative_mismatch", "truncated", "auth",
     "attachments"]
 }`),
 		Redact: func(raw json.RawMessage) (json.RawMessage, []string) {
@@ -300,6 +303,7 @@ func MessagesGet(accounts AccountRepo, msgs MessageRepo, blobs BlobReader) Opera
 			}
 			for _, a := range atts {
 				out.Attachments = append(out.Attachments, attachmentOut(a))
+				out.HasPhotos = out.HasPhotos || a.Image == store.ImagePhoto
 			}
 			return out, nil
 		},

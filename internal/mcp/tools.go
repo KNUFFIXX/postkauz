@@ -78,6 +78,10 @@ const dryRunSchema = `{"type": "boolean", "description": "true: check and previe
 // neverSends steht in jeder Beschreibung eines Entwurfs-Tools (A02 S2.8).
 const neverSends = "This server never sends: a human checks the draft and sends it from the mail client."
 
+// photoNote ergänzt mail_search und mail_get_message (A13 Teil 2 (d)).
+const photoNote = "Photos from phone apps often come inline, not as an attachment (has_attachments false): use has:photo " +
+	"(search) or has_photos to find them."
+
 // scheduledNote ergänzt die Beschreibungen der lesenden Werkzeuge (A10
 // Teil 3): geplant ist nicht gesendet; gesendet ist, was die Rolle sent
 // trägt.
@@ -99,15 +103,16 @@ var tools = []toolBinding{
 			"Without account: the only configured account."},
 	{tool: "mail_search", op: "messages.search", title: "Search mail", mail: true, maxInt: map[string]int{"limit": searchMaxLimit},
 		desc: "Search the local mail archive. Query language: words (German word forms and parts of compound words are found), " +
-			"\"exact phrases\", -exclusions, from:, to:, subject:, has:attachment, is:unread|read|flagged|answered|draft|scheduled, in:<mailbox or role>, " +
-			"thread:<id>, after:YYYY-MM-DD, before:YYYY-MM-DD; all parts must match (no OR). Returns headers and a short snippet per hit, " +
-			"never full bodies; use mail_get_message for the text. Page with cursor/next_cursor (limit at most 100). " + scheduledNote},
+			"\"exact phrases\", -exclusions, from:, to:, subject:, has:attachment, has:photo, is:unread|read|flagged|answered|draft|scheduled, " +
+			"in:<mailbox or role>, thread:<id>, after:YYYY-MM-DD, before:YYYY-MM-DD; all parts must match (no OR). Returns headers and a " +
+			"short snippet per hit, never full bodies; use mail_get_message for the text. Page with cursor/next_cursor (limit at most 100). " +
+			photoNote + " " + scheduledNote},
 	{tool: "mail_get_message", op: "messages.get", title: "Read a message", mail: true,
 		defaults: map[string]any{"strip_quotes": true, "max_chars": ops.DefaultMaxChars},
 		desc: "Read one message by local id (from mail_search) or Message-ID: headers, sender checks (spf/dkim/dmarc), cleaned text " +
 			"(HTML reduced to text, hidden text removed and flagged in hidden_text_removed; alternative_mismatch=true when the " +
 			"plain-text part differs from the HTML part a person sees), links listed separately with warnings, " +
-			"attachment list. Defaults: quoted earlier messages removed (strip_quotes=false keeps them), text cut after {max_chars} characters " +
+			"attachment list (image: photo or other for images; has_photos). " + photoNote + " Defaults: quoted earlier messages removed (strip_quotes=false keeps them), text cut after {max_chars} characters " +
 			"(max_chars; truncated=true when cut). headers=true returns the raw header lines instead of the text. " + scheduledNote},
 	{tool: "mail_get_thread", op: "threads.get", title: "Read a thread", mail: true,
 		defaults: map[string]any{"text": true, "max_messages": threadMaxMessages, "max_chars_per_message": threadMaxChars},
@@ -117,7 +122,8 @@ var tools = []toolBinding{
 			"No interpretation: open questions or tasks are for you to find. " + scheduledNote},
 	{tool: "mail_list_attachments", op: "attachments.list", title: "List attachments", mail: true,
 		desc: "List the attachments of a message: file name, type detected from the content (not the file name), size, sha256, " +
-			"type mismatch and executable warnings, and whether text was extracted (extract_status ok)."},
+			"type mismatch and executable warnings, whether text was extracted (extract_status ok), and for images image: photo or other " +
+			"(logo, icon). Inline parts (inline=true) are listed too: photos from phone apps often come inline."},
 	{tool: "mail_get_attachment_text", op: "attachments.text", title: "Read attachment text", mail: true,
 		defaults: map[string]any{"max_chars": ops.DefaultMaxChars},
 		desc: "Read the text extracted from an attachment (PDF with pdftotext if installed, DOCX, text, HTML, forwarded mail). " +

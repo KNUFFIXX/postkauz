@@ -22,8 +22,10 @@ type ThreadMessageOutput struct {
 	Subject        string   `json:"subject"`
 	Flags          []string `json:"flags"`
 	HasAttachments bool     `json:"has_attachments"`
-	DeletedRemote  bool     `json:"deleted_remote"`
-	RemoteStatus   string   `json:"remote_status"` // A4: present | imported_only | deleted_remote
+	// HasPhotos: mindestens ein Foto, inline oder als Anhang (A13 Teil 2).
+	HasPhotos     bool   `json:"has_photos"`
+	DeletedRemote bool   `json:"deleted_remote"`
+	RemoteStatus  string `json:"remote_status"` // A4: present | imported_only | deleted_remote
 	// Roles: Rollen der Ordner, sortiert, ohne virtuelle Sichten
 	// (importierte: „import“); ScheduledFor: geplant, nicht gesendet (A10
 	// Teil 3).
@@ -93,12 +95,12 @@ func ThreadsGet(msgs MessageRepo) Operation {
     "messages": {"type": "array", "items": {"type": "object", "properties": {
       "id": {"type": "integer"}, "date": {"type": "string", "format": "date-time"}, "from": {"type": "string"},
       "subject": {"type": "string"}, "flags": {"type": "array", "items": {"type": "string"}},
-      "has_attachments": {"type": "boolean"}, "deleted_remote": {"type": "boolean"}, "remote_status": {"type": "string", "enum": ["present", "imported_only", "deleted_remote"]}, "snippet": {"type": "string"},
+      "has_attachments": {"type": "boolean", "description": "Content-Disposition attachment only; photos from phone apps often come inline, see has_photos"}, "has_photos": {"type": "boolean", "description": "at least one photo, inline or attached (not a logo or icon)"}, "deleted_remote": {"type": "boolean"}, "remote_status": {"type": "string", "enum": ["present", "imported_only", "deleted_remote"]}, "snippet": {"type": "string"},
       "roles": {"type": "array", "items": {"type": "string"}, "description": "roles of the mailboxes holding the message (sent = sent)"},
       "scheduled_for": {"type": "string", "format": "date-time", "description": "scheduled in the mail client for this time; not sent yet"},
       "text": {"type": "string"}, "hidden_text_removed": {"type": "boolean"}, "alternative_mismatch": {"type": "boolean"},
       "truncated": {"type": "boolean"}},
-      "required": ["id", "from", "subject", "flags", "has_attachments", "deleted_remote", "remote_status", "roles", "snippet"]}},
+      "required": ["id", "from", "subject", "flags", "has_attachments", "has_photos", "deleted_remote", "remote_status", "roles", "snippet"]}},
     "messages_omitted": {"type": "integer"}
   },
   "required": ["untrusted", "source", "notice", "id", "account", "subject", "message_count", "participants", "messages", "messages_omitted"]
@@ -178,7 +180,7 @@ func ThreadsGet(msgs MessageRepo) Operation {
 			}
 			for _, m := range list {
 				tm := ThreadMessageOutput{ID: m.ID, Date: rfc3339(m.Date), From: m.From, Subject: m.Subject, Flags: []string{},
-					HasAttachments: m.HasAttachments, DeletedRemote: m.DeletedRemote, RemoteStatus: m.RemoteStatus, Snippet: m.Snippet,
+					HasAttachments: m.HasAttachments, HasPhotos: m.HasPhotos, DeletedRemote: m.DeletedRemote, RemoteStatus: m.RemoteStatus, Snippet: m.Snippet,
 					Roles: roles[m.ID]}
 				if tm.Roles == nil {
 					tm.Roles = []string{}
@@ -231,6 +233,9 @@ type AttachmentOutput struct {
 	ExtractStatus  string `json:"extract_status"`
 	ExtractError   string `json:"extract_error,omitempty"`
 	HiddenText     bool   `json:"hidden_text_removed"`
+	// Image (A13 Teil 2): photo (ein Foto, inline oder als Anhang) oder
+	// other (Logo, Symbol, Schmuck); fehlt bei Teilen, die kein Bild sind.
+	Image string `json:"image,omitempty"`
 }
 
 // AttachmentsListOutput ist die Ausgabe von attachments.list (Dateinamen
@@ -245,7 +250,7 @@ func attachmentOut(a store.Attachment) AttachmentOutput {
 	return AttachmentOutput{ID: a.ID, PartID: a.PartID, Filename: a.Filename, ContentType: a.ContentType,
 		DeclaredType: a.DeclaredType, Size: a.Size, SHA256: a.SHA256, Inline: a.Inline, Truncated: a.Truncated, TypeMismatch: a.TypeMismatch,
 		MismatchReason: a.MismatchReason, Executable: a.Executable, ExtractStatus: a.ExtractStatus, ExtractError: a.ExtractError,
-		HiddenText: a.HiddenText}
+		HiddenText: a.HiddenText, Image: a.Image}
 }
 
 const attachmentSchema = `{"type": "object", "properties": {
@@ -254,7 +259,8 @@ const attachmentSchema = `{"type": "object", "properties": {
       "sha256": {"type": "string"}, "inline": {"type": "boolean"}, "truncated": {"type": "boolean"}, "type_mismatch": {"type": "boolean"},
       "mismatch_reason": {"type": "string"}, "executable": {"type": "boolean"},
       "extract_status": {"type": "string", "enum": ["pending", "ok", "failed", "skipped"]},
-      "extract_error": {"type": "string"}, "hidden_text_removed": {"type": "boolean"}},
+      "extract_error": {"type": "string"}, "hidden_text_removed": {"type": "boolean"},
+      "image": {"type": "string", "enum": ["photo", "other"], "description": "only for images: photo (a photo, inline or attached), other (logo, icon, decoration)"}},
       "required": ["id", "part_id", "filename", "content_type", "declared_type", "size", "inline", "truncated",
         "type_mismatch", "executable", "extract_status", "hidden_text_removed"]}`
 

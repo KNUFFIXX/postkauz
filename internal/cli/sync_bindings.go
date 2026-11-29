@@ -577,6 +577,7 @@ func renderShow(w io.Writer, out any) error {
 		fmt.Fprintf(tw, "keywords:\t%s\n", strings.Join(termLines(o.Keywords), ", "))
 	}
 	fmt.Fprintf(tw, "attachments:\t%s\n", yn[o.HasAttachments])
+	fmt.Fprintf(tw, "photos:\t%s\n", yn[o.HasPhotos]) // A13 Teil 2: inline oder als Anhang
 	deleted := yn[o.DeletedRemote]
 	if o.DeletedRemote && imported && !onServer {
 		deleted = "not on the server (imported only)"
@@ -706,6 +707,9 @@ func renderThread(w io.Writer, out any) error {
 		if m.HasAttachments {
 			flags = strings.Trim(flags+",attachment", ",")
 		}
+		if m.HasPhotos {
+			flags = strings.Trim(flags+",photo", ",")
+		}
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", m.ID, m.Date, termLine(m.From), termLine(m.Subject)+stateMarks(m.Roles, m.ScheduledFor), flags)
 	}
 	if err := tw.Flush(); err != nil {
@@ -805,6 +809,9 @@ func attachTable(w io.Writer, list []ops.AttachmentOutput) error {
 		}
 		if a.Inline {
 			notes = append(notes, "inline")
+		}
+		if a.Image != "" {
+			notes = append(notes, "image: "+a.Image) // A13 Teil 2: photo | other
 		}
 		if a.Truncated {
 			notes = append(notes, "truncated")

@@ -37,9 +37,11 @@ type SearchHitOutput struct {
 	Snippet        string   `json:"snippet"`
 	Flags          []string `json:"flags"`
 	HasAttachments bool     `json:"has_attachments"`
-	DeletedRemote  bool     `json:"deleted_remote"`
-	RemoteStatus   string   `json:"remote_status"` // A4: present | imported_only | deleted_remote
-	Tags           []string `json:"tags"`          // lokale Tags (E5, T2)
+	// HasPhotos: mindestens ein Foto, inline oder als Anhang (A13 Teil 2).
+	HasPhotos     bool     `json:"has_photos"`
+	DeletedRemote bool     `json:"deleted_remote"`
+	RemoteStatus  string   `json:"remote_status"` // A4: present | imported_only | deleted_remote
+	Tags          []string `json:"tags"`          // lokale Tags (E5, T2)
 	// Roles: sortierte Rollen der Ordner, in denen die Nachricht liegt,
 	// wie mailboxes in messages.get, ohne virtuelle Sichten; importierte
 	// Ordner als „import“; leer ohne Serverkopie und Importordner. Gesendet
@@ -90,12 +92,12 @@ const searchOutputSchema = `{
       "date": {"type": "string", "format": "date-time"}, "from": {"type": "string"}, "subject": {"type": "string"},
       "snippet": {"type": "string"},
       "flags": {"type": "array", "items": {"type": "string", "enum": ["seen", "flagged", "answered", "draft"]}},
-      "has_attachments": {"type": "boolean"}, "deleted_remote": {"type": "boolean"}, "remote_status": {"type": "string", "enum": ["present", "imported_only", "deleted_remote"]}, "score": {"type": "number"},
+      "has_attachments": {"type": "boolean", "description": "Content-Disposition attachment only; photos from phone apps often come inline, see has_photos"}, "has_photos": {"type": "boolean", "description": "at least one photo, inline or attached (not a logo or icon)"}, "deleted_remote": {"type": "boolean"}, "remote_status": {"type": "string", "enum": ["present", "imported_only", "deleted_remote"]}, "score": {"type": "number"},
       "tags": {"type": "array", "items": {"type": "string"}},
       "roles": {"type": "array", "items": {"type": "string"}, "description": "roles of the mailboxes holding the message, sorted (sent = sent; import = imported folder)"},
       "scheduled_for": {"type": "string", "format": "date-time", "description": "scheduled in the mail client for this time; not sent yet"},
       "cursor": {"type": "string"}},
-      "required": ["id", "account", "from", "subject", "snippet", "flags", "has_attachments", "deleted_remote", "remote_status", "tags", "roles", "score", "cursor"]}},
+      "required": ["id", "account", "from", "subject", "snippet", "flags", "has_attachments", "has_photos", "deleted_remote", "remote_status", "tags", "roles", "score", "cursor"]}},
     "total": {"type": "integer"}, "next_cursor": {"type": "string"},
     "order": {"type": "string", "enum": ["relevance", "date"]}, "index_pending": {"type": "integer"},
     "explain": {"type": "object", "properties": {
@@ -258,7 +260,7 @@ func runSearch(ctx context.Context, accounts AccountRepo, repo SearchRepo, in se
 		c := search.Cursor{Fingerprint: fp, Now: params.Now.UnixMilli(), Score: h.Score, ID: h.ID}
 		o := SearchHitOutput{ID: h.ID, Account: h.Account, ThreadID: h.ThreadID, Date: rfc3339(h.Date), From: h.From,
 			Subject: h.Subject, Snippet: h.Snippet, Flags: []string{}, HasAttachments: h.HasAttachments,
-			DeletedRemote: h.DeletedRemote, RemoteStatus: h.RemoteStatus, Tags: h.Tags, Score: h.Score, Cursor: c.Encode()}
+			HasPhotos: h.HasPhotos, DeletedRemote: h.DeletedRemote, RemoteStatus: h.RemoteStatus, Tags: h.Tags, Score: h.Score, Cursor: c.Encode()}
 		if o.Tags == nil {
 			o.Tags = []string{}
 		}

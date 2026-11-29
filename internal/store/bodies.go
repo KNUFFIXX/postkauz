@@ -281,17 +281,20 @@ type Attachment struct {
 	ExtractStatus  string
 	ExtractError   string
 	HiddenText     bool
+	// Image: ImagePhoto, ImageOther oder "" (kein Bild; A13 Teil 2).
+	Image string
 }
 
-const attachmentCols = `a.id, a.message_id, m.account_id, a.part_id, COALESCE(a.filename, ''), a.content_type,
+var attachmentCols = `a.id, a.message_id, m.account_id, a.part_id, COALESCE(a.filename, ''), a.content_type,
 	COALESCE(a.declared_type, ''), a.size, COALESCE(a.sha256, ''), a.inline, a.truncated, a.type_mismatch,
-	COALESCE(a.mismatch_reason, ''), a.executable, a.extract_status, COALESCE(a.extract_error, ''), a.hidden_text`
+	COALESCE(a.mismatch_reason, ''), a.executable, a.extract_status, COALESCE(a.extract_error, ''), a.hidden_text, ` +
+	imageClassSQL
 
 func scanAttachment(sc interface{ Scan(...any) error }) (Attachment, error) {
 	var a Attachment
 	var inline, trunc, mism, exe, hidden int
 	err := sc.Scan(&a.ID, &a.MessageID, &a.AccountID, &a.PartID, &a.Filename, &a.ContentType, &a.DeclaredType, &a.Size,
-		&a.SHA256, &inline, &trunc, &mism, &a.MismatchReason, &exe, &a.ExtractStatus, &a.ExtractError, &hidden)
+		&a.SHA256, &inline, &trunc, &mism, &a.MismatchReason, &exe, &a.ExtractStatus, &a.ExtractError, &hidden, &a.Image)
 	a.Inline, a.Truncated, a.TypeMismatch, a.Executable, a.HiddenText = inline == 1, trunc == 1, mism == 1, exe == 1, hidden == 1
 	return a, err
 }
@@ -323,7 +326,7 @@ func (s *SQLite) AttachmentByID(ctx context.Context, id int64) (Attachment, stri
 	var a Attachment
 	var inline, trunc, mism, exe, hidden int
 	err := row.Scan(&a.ID, &a.MessageID, &a.AccountID, &a.PartID, &a.Filename, &a.ContentType, &a.DeclaredType, &a.Size,
-		&a.SHA256, &inline, &trunc, &mism, &a.MismatchReason, &exe, &a.ExtractStatus, &a.ExtractError, &hidden, &text)
+		&a.SHA256, &inline, &trunc, &mism, &a.MismatchReason, &exe, &a.ExtractStatus, &a.ExtractError, &hidden, &a.Image, &text)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, "", fmt.Errorf("%w: id %d", ErrAttachmentNotFound, id)
 	}
