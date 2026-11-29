@@ -2,7 +2,7 @@
 
 Stand: 29.11.2026 (Auftrag [A12](../auftraege/A12_alltag6.md), Teil 4, mit Nachbesserung 1). Skript: [abnahme_D18.ps1](abnahme_D18.ps1) (Tausch, zwei Läufe und Rückweg nach dem Muster von [D17](abnahme_D17.md), dazu `[extract] pdftotext`, der PATH der geplanten Aufgaben und W1 bis W3 aus der Gegenprüfung des Skripts D17; Teil B neu). D17 bleibt als Protokoll unverändert. Programm: Build **0.3.0-rc10**, `postkauz-windows-amd64.exe`.
 
-**SHA256 (postkauz-windows-amd64.exe): siehe CHANGELOG, Abschnitt 0.3.0-rc10, Nachbesserung 1** (für `-ExpectSha256`; steht nach dem Build auch in `SHA256SUMS` neben dem Programm). Der Build vom 25.11.2026 (`30a27000…e063`) ist ersetzt und wird nicht mehr abgenommen.
+**SHA256 (postkauz-windows-amd64.exe, Build an `86add27`, Nachbesserung 1): `b8af3f6e4c8c7c51cb53ee218381aeaabc5eb1bd201dfe52570aa3d333a4cd4d`** (auch im CHANGELOG, Abschnitt 0.3.0-rc10) (für `-ExpectSha256`; steht nach dem Build auch in `SHA256SUMS` neben dem Programm). Der Build vom 25.11.2026 (`30a27000…e063`) ist ersetzt und wird nicht mehr abgenommen.
 
 > **Hinweis:** Das Skript ist auf dem Entwicklungsrechner (Container) **nicht** mit PowerShell gelaufen (kein `pwsh`; eine heruntergeladene PowerShell durfte dort nicht ausgeführt werden). Geprüft sind dort nur: reines ASCII, UTF-8 mit BOM, CRLF und ausgeglichene Klammern und Anführungszeichen. Die **Parser-Probe** (Abschnitt 2, Schritt 2) und der **Lesetest** (Abschnitt 2, Schritt 6) auf dem Büro-PC sind deshalb Pflicht, bevor etwas getauscht wird.
 
