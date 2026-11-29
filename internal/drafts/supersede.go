@@ -187,7 +187,7 @@ func (s *Service) Supersede(ctx context.Context, r SupersedeRequest) (SupersedeR
 		if r.PolicyChecked && len(cs.targets) > r.PolicyTargets {
 			return tooManyTargets(old.ID, len(cs.targets), r.PolicyTargets)
 		}
-		if err := s.recordMoves(x, &old, cs.moves, now); err != nil {
+		if err := s.recordSet(x, &old, &cs, now); err != nil {
 			return err
 		}
 		trash, ok, err := x.TrashMailbox(old.AccountID)

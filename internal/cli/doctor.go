@@ -182,6 +182,14 @@ type DoctorAccount struct {
 	ExtractWaiting         int     `json:"extract_waiting"`
 	ExtractSkippedTool     int     `json:"extract_skipped_tool"`
 	DraftCopiesGivenUp     []int64 `json:"draft_copies_given_up"`
+	// DraftCopiesRestored (A13 Teil 3 (b)): Entwürfe mit einer Kopie, die
+	// PostKauz in den Papierkorb gelegt und der Mensch zurückgeholt hat
+	// (Vermerke draft_restored/…); nur der Mensch entfernt sie.
+	DraftCopiesRestored []int64 `json:"draft_copies_restored"`
+	// CapabilitiesProbed (A13 Teil 3 (a)): Es gibt ein gespeichertes
+	// Ergebnis der Probe (account test oder Sync); ohne gilt als Gmail, was
+	// einen Ordner der Rolle all unter [Gmail]/ hat.
+	CapabilitiesProbed bool `json:"capabilities_probed"`
 }
 
 // DoctorTokenRefresh ist der letzte Refresh-Versuch eines OAuth2-Kontos:
@@ -448,7 +456,8 @@ func doctorPDF(ctx context.Context, a *app, rep *DoctorReport) {
 // Entwurfskopien (A12 Teil 3 (d)); Hinweise (notes) ohne Wirkung auf den
 // Exit-Code.
 func doctorExtractCounts(ctx context.Context, db *store.SQLite, acc store.AccountRef, da *DoctorAccount, rep *DoctorReport) {
-	da.DraftCopiesGivenUp = []int64{}
+	da.DraftCopiesGivenUp, da.DraftCopiesRestored = []int64{}, []int64{}
+	doctorA13Counts(ctx, db, acc, da, rep)
 	c, err := db.ExtractCountsOf(ctx, acc.ID, extract.ToolReasons, time.Now())
 	if err != nil {
 		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: attachment counts: %v", acc.Name, err))
@@ -477,6 +486,33 @@ func doctorExtractCounts(ctx context.Context, db *store.SQLite, acc store.Accoun
 		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: earlier copies of drafts %s stay in the Drafts folder after %d attempts; "+
 			"remove them in the mail client or with: %s draft cleanup <draft-id>", acc.Name, strings.Join(parts, ", "),
 			drafts.CleanupMaxAttempts, brand.Name))
+	}
+}
+
+// doctorA13Counts: zurückgeholte Kopien und gespeicherte Probe (A13 Teil 3);
+// Hinweise ohne Wirkung auf den Exit-Code.
+func doctorA13Counts(ctx context.Context, db *store.SQLite, acc store.AccountRef, da *DoctorAccount, rep *DoctorReport) {
+	ids, err := db.RestoredDraftIDs(ctx, acc.ID)
+	if err != nil {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: restored draft copies: %v", acc.Name, err))
+	} else if len(ids) > 0 {
+		da.DraftCopiesRestored = ids
+		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: earlier copies of drafts %s came back from the trash in the mail client; "+
+			"PostKauz leaves them; remove them in the mail client or with: %s draft cleanup <draft-id>", acc.Name, joinIDs(ids), brand.Name))
+	}
+	gmail, probed, err := db.AccountGmail(ctx, acc.ID)
+	if err != nil {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: capabilities: %v", acc.Name, err))
+		return
+	}
+	da.CapabilitiesProbed = probed
+	if !probed {
+		guess := "not taken for Gmail"
+		if gmail {
+			guess = "taken for Gmail by its [Gmail]/ folders"
+		}
+		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: no stored result of the server check (%s); run: %s account test %s",
+			acc.Name, guess, brand.Name, acc.Name))
 	}
 }
 

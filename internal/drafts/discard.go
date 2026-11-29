@@ -132,7 +132,7 @@ func (s *Service) Discard(ctx context.Context, r DiscardRequest) (DiscardResult,
 			if r.PolicyChecked && len(cs.targets) > r.PolicyTargets {
 				return tooManyTargets(d.ID, len(cs.targets), r.PolicyTargets)
 			}
-			if err := s.recordMoves(x, &d, cs.moves, now); err != nil {
+			if err := s.recordSet(x, &d, &cs, now); err != nil {
 				return err
 			}
 			withAction = true

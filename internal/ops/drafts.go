@@ -238,13 +238,13 @@ func remoteNoteInfo(d store.Draft, in noteInfo) string {
 					joinUIDs(earlier))
 			}
 			if len(prev) > 0 {
-				return fmt.Sprintf("in the Drafts folder (uid %d); earlier copies: %s", d.RemoteUID, previousNotes(prev))
+				return fmt.Sprintf("in the Drafts folder (uid %d); earlier copies: %s", d.RemoteUID, previousNotes(d.ID, prev))
 			}
 			return fmt.Sprintf("in the Drafts folder (uid %d; earlier copies %s are still there: own unchanged copies go to the trash "+
 				"(see cleanup_action_ids), others only the human removes)", d.RemoteUID, joinUIDs(earlier))
 		}
 		if len(prev) > 0 {
-			return fmt.Sprintf("in the Drafts folder (uid %d); earlier copies: %s", d.RemoteUID, previousNotes(prev))
+			return fmt.Sprintf("in the Drafts folder (uid %d); earlier copies: %s", d.RemoteUID, previousNotes(d.ID, prev))
 		}
 		return fmt.Sprintf("in the Drafts folder (uid %d)", d.RemoteUID)
 	case drafts.RemoteTakenOver:
@@ -271,8 +271,14 @@ func ScheduledNote(at time.Time) string {
 	return "scheduled in the mail client for " + at.UTC().Format(time.RFC3339) + "; not sent yet"
 }
 
+// RestoredNote ist der Satz zu einer zurückgeholten Kopie (A13 Teil 3 (b)).
+func RestoredNote(draftID int64) string {
+	return fmt.Sprintf("came back from the trash in the mail client; only the human removes it (draft cleanup %d, or in the mail client)",
+		draftID)
+}
+
 // previousNotes nennt je frühere Kopie ihren Stand (A12 Teil 2 (b)).
-func previousNotes(prev []drafts.PreviousCopy) string {
+func previousNotes(draftID int64, prev []drafts.PreviousCopy) string {
 	parts := make([]string, 0, len(prev))
 	for _, p := range prev {
 		var s string
@@ -294,6 +300,10 @@ func previousNotes(prev []drafts.PreviousCopy) string {
 			// Nachbesserung 1, W2: approved (ready), last changed by someone
 			// else or scheduled: the retry never removes it.
 			s = "stays in the Drafts folder; only the human removes it (draft cleanup)"
+		case drafts.PrevRestored:
+			// A13 Teil 3 (b): put in the trash by PostKauz, brought back by
+			// the human; never moved again.
+			s = RestoredNote(draftID)
 		default:
 			continue
 		}
@@ -521,21 +531,24 @@ type DraftsWriteOutput struct {
 	Status         string `json:"status"`
 	PreviousStatus string `json:"previous_status,omitempty"`
 	// Changed: neu angelegt bzw. Inhalt geändert (false: Änderung ohne Wirkung).
-	Changed            bool                    `json:"changed"`
-	MessageID          string                  `json:"message_id,omitempty"`
-	OriginalID         int64                   `json:"original_id,omitempty"`
-	Preview            DraftPreview            `json:"preview"`
-	Original           *OriginalEnvelope       `json:"original,omitempty"`
-	DerivedFromEmail   *DerivedEnvelope        `json:"derived_from_email,omitempty"`
-	Attachments        []DraftAttachmentOutput `json:"attachments"`
-	Warnings           []string                `json:"warnings"`
-	Notes              []string                `json:"notes"`
-	Remote             string                  `json:"remote"`
-	RemoteNote         string                  `json:"remote_note,omitempty"`
-	PushJobID          int64                   `json:"push_job_id,omitempty"`
-	ApprovalSuperseded int64                   `json:"approval_superseded,omitempty"`
-	PreviewHash        string                  `json:"preview_hash"`
-	DryRun             bool                    `json:"dry_run"`
+	Changed          bool                    `json:"changed"`
+	MessageID        string                  `json:"message_id,omitempty"`
+	OriginalID       int64                   `json:"original_id,omitempty"`
+	Preview          DraftPreview            `json:"preview"`
+	Original         *OriginalEnvelope       `json:"original,omitempty"`
+	DerivedFromEmail *DerivedEnvelope        `json:"derived_from_email,omitempty"`
+	Attachments      []DraftAttachmentOutput `json:"attachments"`
+	Warnings         []string                `json:"warnings"`
+	// ThreadInTrash (A13 Teil 3 (a)): Original oder Verlauf liegen im
+	// Papierkorb (nur Gmail-Konten); warnings sagt, was daraus folgt.
+	ThreadInTrash      *ThreadInTrash `json:"thread_in_trash,omitempty"`
+	Notes              []string       `json:"notes"`
+	Remote             string         `json:"remote"`
+	RemoteNote         string         `json:"remote_note,omitempty"`
+	PushJobID          int64          `json:"push_job_id,omitempty"`
+	ApprovalSuperseded int64          `json:"approval_superseded,omitempty"`
+	PreviewHash        string         `json:"preview_hash"`
+	DryRun             bool           `json:"dry_run"`
 }
 
 // OriginUnknown: Anhang eines Entwurfs ohne gespeicherte Herkunft (vor A08).
@@ -571,6 +584,7 @@ const draftsWriteOutputSchema = `{
     "derived_from_email": ` + derivedEnvelopeSchema + `,
     "attachments": ` + draftAttachmentsSchema + `,
     "warnings": {"type": "array", "items": {"type": "string"}},
+    "thread_in_trash": ` + threadInTrashSchema + `,
     "notes": {"type": "array", "items": {"type": "string"}},
     "remote": {"type": "string", "enum": ["pending", "pushed", "taken_over", "missing", "scheduled"]},
     "remote_note": {"type": "string"}, "push_job_id": {"type": "integer"},
@@ -1105,6 +1119,14 @@ func (o *draftOps) writeOutput(ctx context.Context, acc string, res drafts.Resul
 	} else if differs {
 		out.Warnings = append(out.Warnings, SubjectDiffersWarning)
 	}
+	if tt, w, err := o.threadInTrash(ctx, d); err != nil {
+		return DraftsWriteOutput{}, err
+	} else {
+		out.ThreadInTrash = tt
+		if w != "" {
+			out.Warnings = append(out.Warnings, w)
+		}
+	}
 	for _, n := range append(res.Notes, notes...) {
 		out.Notes = addNote(out.Notes, n)
 	}
@@ -1120,6 +1142,65 @@ func (o *draftOps) writeOutput(ctx context.Context, acc string, res drafts.Resul
 		}
 	}
 	return out, nil
+}
+
+// ThreadInTrash ist der Stand des Verlaufs eines Originals im Papierkorb
+// (A13 Teil 3 (a)): Original, Zahl der anderen Nachrichten (ohne eigene
+// Kopien) und der eigenen Kopien von PostKauz.
+type ThreadInTrash struct {
+	Original  bool `json:"original"`
+	Others    int  `json:"others"`
+	OwnCopies int  `json:"own_copies"`
+}
+
+const threadInTrashSchema = `{"type": "object", "description": "the original or other messages of its conversation are in the trash (Gmail accounts only); own_copies are earlier copies PostKauz put there (they alone cause no warning)",
+      "properties": {"original": {"type": "boolean"}, "others": {"type": "integer"}, "own_copies": {"type": "integer"}},
+      "required": ["original", "others", "own_copies"], "additionalProperties": false}`
+
+// ThreadInTrashWarning ist der Satz in warnings (A13 Teil 3 (a)); er rät
+// nicht, die ganze Konversation zurückzuholen.
+func ThreadInTrashWarning(draftID int64, t ThreadInTrash) string {
+	what := "the original message is in the trash"
+	switch {
+	case t.Original && t.Others > 0:
+		what = fmt.Sprintf("the original message and %d other messages of its conversation are in the trash", t.Others)
+	case t.Others > 0:
+		what = fmt.Sprintf("%d other messages of the conversation of the original are in the trash", t.Others)
+	}
+	return what + ": Gmail may file the sent reply in the trash too; then it does not show under Sent and PostKauz does not " +
+		"detect it as sent (the draft would close as copy_gone); move those messages out of the trash before sending; in Gmail " +
+		"this usually brings back the whole conversation with earlier draft copies, remove those with draft cleanup " +
+		strconv.FormatInt(draftID, 10)
+}
+
+// threadInTrash prüft für offene Antworten und Weiterleitungen mit
+// Original im Spiegel, ob Original oder Verlauf im Papierkorb liegen (nur
+// Gmail-Konten). Eigene Kopien zählen nur in own_copies und warnen allein
+// nicht (Entschiedene Frage 96). nil: nichts im Papierkorb oder nicht
+// zutreffend.
+func (o *draftOps) threadInTrash(ctx context.Context, d store.Draft) (*ThreadInTrash, string, error) {
+	switch drafts.Kind(d.Kind) {
+	case drafts.KindReply, drafts.KindReplyAll, drafts.KindForward:
+	default:
+		return nil, "", nil
+	}
+	if d.InReplyToMsg <= 0 || drafts.Status(d.Status).Closed() || o.svc == nil {
+		return nil, "", nil
+	}
+	if _, err := o.svc.Store.MessageByID(ctx, d.InReplyToMsg); errors.Is(err, store.ErrMessageNotFound) {
+		return nil, "", nil
+	} else if err != nil {
+		return nil, "", err
+	}
+	tt, err := o.svc.Store.ThreadTrashOf(ctx, d.AccountID, d.InReplyToMsg)
+	if err != nil || !tt.Gmail || (!tt.Original && tt.Others == 0 && tt.OwnCopies == 0) {
+		return nil, "", err
+	}
+	out := &ThreadInTrash{Original: tt.Original, Others: tt.Others, OwnCopies: tt.OwnCopies}
+	if !tt.Original && tt.Others == 0 {
+		return out, "", nil
+	}
+	return out, ThreadInTrashWarning(d.ID, *out), nil
 }
 
 // subjectDiffers meldet, ob der Betreff einer Antwort nach
@@ -1526,12 +1607,14 @@ type DraftDetail struct {
 	Signature         bool                    `json:"signature"`
 	Attachments       []DraftAttachmentOutput `json:"attachments"`
 	Warnings          []string                `json:"warnings"`
-	HookResult        string                  `json:"hook_result,omitempty"`
-	ApprovalID        int64                   `json:"approval_id,omitempty"`
-	ApprovalStatus    string                  `json:"approval_status,omitempty"`
-	ApprovalExpiresAt string                  `json:"approval_expires_at,omitempty"`
-	Remote            string                  `json:"remote"`
-	RemoteNote        string                  `json:"remote_note,omitempty"`
+	// ThreadInTrash: wie in DraftsWriteOutput (A13 Teil 3 (a)).
+	ThreadInTrash     *ThreadInTrash `json:"thread_in_trash,omitempty"`
+	HookResult        string         `json:"hook_result,omitempty"`
+	ApprovalID        int64          `json:"approval_id,omitempty"`
+	ApprovalStatus    string         `json:"approval_status,omitempty"`
+	ApprovalExpiresAt string         `json:"approval_expires_at,omitempty"`
+	Remote            string         `json:"remote"`
+	RemoteNote        string         `json:"remote_note,omitempty"`
 	// ScheduledFor, ScheduledMessageID: remote scheduled (A10 Teil 2): Der
 	// Mensch hat den Versand im Mailprogramm geplant; Termin (RFC 3339)
 	// und lokale ID der geplanten Nachricht. Nicht gesendet.
@@ -1568,12 +1651,16 @@ type DraftDetail struct {
 	// OlderCopyUIDs nennt sie. Die Warnung steht zusätzlich in warnings.
 	OlderCopies   int     `json:"older_copies,omitempty"`
 	OlderCopyUIDs []int64 `json:"older_copy_uids,omitempty"`
-	PreviewHash   string  `json:"preview_hash"`
-	CreatedBy     string  `json:"created_by"`
-	CreatedAt     string  `json:"created_at"`
-	UpdatedAt     string  `json:"updated_at"`
-	ClosedAt      string  `json:"closed_at,omitempty"`
-	SentMessageID int64   `json:"sent_message_id,omitempty"`
+	// RestoredCopyUIDs (A13 Teil 3 (c)): die älteren Kopien, die PostKauz in
+	// den Papierkorb gelegt und der Mensch zurückgeholt hat (nur der Mensch
+	// entfernt sie).
+	RestoredCopyUIDs []int64 `json:"restored_copy_uids,omitempty"`
+	PreviewHash      string  `json:"preview_hash"`
+	CreatedBy        string  `json:"created_by"`
+	CreatedAt        string  `json:"created_at"`
+	UpdatedAt        string  `json:"updated_at"`
+	ClosedAt         string  `json:"closed_at,omitempty"`
+	SentMessageID    int64   `json:"sent_message_id,omitempty"`
 	// ClosedReason: warum das System den Entwurf geschlossen hat, soweit
 	// ohne Migration bekannt; "replaced" (A06 Teil 4): eine eigene Antwort
 	// im Verlauf hat ihn ersetzt (abandoned), ReplacedByMessageID ist ihre
@@ -1646,6 +1733,7 @@ func DraftsGet(d Deps) Operation {
     "quote": {"type": "boolean"}, "signature": {"type": "boolean"},
     "attachments": ` + draftAttachmentsSchema + `,
     "warnings": {"type": "array", "items": {"type": "string"}},
+    "thread_in_trash": ` + threadInTrashSchema + `,
     "hook_result": {"type": "string", "enum": ["pass", "fail", "timeout", "error"]},
     "approval_id": {"type": "integer"},
     "approval_status": {"type": "string", "enum": ["pending", "approved", "rejected", "superseded", "expired"]},
@@ -1660,6 +1748,7 @@ func DraftsGet(d Deps) Operation {
     "pushed_date": {"type": "string"},
     "push_note": {"type": "string", "enum": ["approval_stale", "no_drafts_mailbox", "push_failed", "push_rejected", "pushed_after_close"]}, "push_note_text": {"type": "string"},
     "older_copies": {"type": "integer"}, "older_copy_uids": {"type": "array", "items": {"type": "integer"}},
+    "restored_copy_uids": {"type": "array", "items": {"type": "integer"}, "description": "older copies PostKauz had put in the trash and the human brought back; only the human removes them"},
     "updated_by": {"type": "string", "description": "who changed the content last"}, "push_hold": {"type": "string", "description": "why the push holds the draft back (key no longer valid)"},
     "preview_hash": {"type": "string"}, "created_by": {"type": "string"},
     "created_at": {"type": "string", "format": "date-time"}, "updated_at": {"type": "string", "format": "date-time"},
@@ -1768,6 +1857,27 @@ func DraftsGet(d Deps) Operation {
 					return nil, err
 				}
 			}
+			if drafts.Status(dr.Status).Closed() && (dr.RemoteUID > 0 || len(dr.RemotePrevious) > 0) {
+				// A13 Teil 3 (b): zurückgeholte Kopien geschlossener Entwürfe
+				// (auch nach CleanupWindow), Einordnung wie PreviousCopyStates.
+				prev, err := o.svc.PreviousCopyStates(ctx, dr)
+				if err != nil {
+					return nil, err
+				}
+				var back []int64
+				for _, p := range prev {
+					if p.State == drafts.PrevRestored {
+						back = append(back, p.UID)
+					}
+				}
+				if len(back) > 0 {
+					note := "copy " + joinUIDs(back) + " " + RestoredNote(dr.ID)
+					if out.ClosedNote != "" {
+						note = out.ClosedNote + "; " + note
+					}
+					out.ClosedNote = note
+				}
+			}
 			if sc, ok, err := o.svc.Store.ScheduledOf(ctx, dr.ID); err != nil {
 				return nil, err
 			} else if drafts.ScheduledActive(sc, ok) {
@@ -1791,13 +1901,22 @@ func DraftsGet(d Deps) Operation {
 					out.ApprovalStatus, out.ApprovalExpiresAt = a.Decision, rfc3339(a.ExpiresAt)
 				}
 			}
-			older, err := o.olderCopies(ctx, dr)
+			if tt, w, err := o.threadInTrash(ctx, dr); err != nil {
+				return nil, err
+			} else {
+				out.ThreadInTrash = tt
+				if w != "" {
+					out.Warnings = append(out.Warnings, w)
+				}
+			}
+			older, back, err := o.olderCopiesWith(ctx, dr)
 			if err != nil {
 				return nil, err
 			}
 			if out.OlderCopies = len(older); out.OlderCopies > 0 {
 				out.OlderCopyUIDs = older
-				out.Warnings = append(out.Warnings, OlderCopiesWarning(dr.ID, out.OlderCopies))
+				out.RestoredCopyUIDs = back
+				out.Warnings = append(out.Warnings, OlderCopiesWarningWith(dr.ID, out.OlderCopies, len(back)))
 			}
 			if in.EML {
 				if err := o.eml(ctx, acc, dr, &out); err != nil {
@@ -2055,8 +2174,18 @@ func budgetSource(md, html string, max int) (string, string, bool) {
 // T2 nennt sie das Kommando, das sie in den Papierkorb legt
 // (drafts.cleanup_copies, nur der Mensch).
 func OlderCopiesWarning(draftID int64, n int) string {
-	return fmt.Sprintf("older copies in Drafts: %d (move them to the trash with: %s draft cleanup %d; postkauz never deletes for good)",
-		n, brand.Name, draftID)
+	return OlderCopiesWarningWith(draftID, n, 0)
+}
+
+// OlderCopiesWarningWith ist OlderCopiesWarning mit der Zahl der
+// zurückgeholten Kopien darunter (A13 Teil 3 (c)).
+func OlderCopiesWarningWith(draftID int64, n, restored int) string {
+	back := ""
+	if restored > 0 {
+		back = fmt.Sprintf("; %d of them came back from the trash in the mail client", restored)
+	}
+	return fmt.Sprintf("older copies in Drafts: %d%s (move them to the trash with: %s draft cleanup %d; postkauz never deletes for good)",
+		n, back, brand.Name, draftID)
 }
 
 // olderCopies liefert die UIDs älterer Kopien eines Entwurfs im
@@ -2067,7 +2196,45 @@ func OlderCopiesWarning(draftID int64, n int) string {
 // gespeichert hat (Übernahme); gilt die UIDVALIDITY der abgelegten Kopie
 // nicht mehr, zählt nur der Spiegel. Was der Spiegel noch nicht gesehen hat
 // (Sync steht aus), zählt nicht: Die Warnung meldet nur, was belegt ist.
+//
+// A13 Teil 3 (c): Die aktuelle Kopie (Ordner, UID, UIDVALIDITY) ist nie
+// „älter“, auch wenn eine zurückgeholte Kopie eine höhere UID hat; eine
+// zurückgeholte Kopie (Vermerk draft_restored/…) ist immer älter, auch
+// mit höherer UID.
 func (o *draftOps) olderCopies(ctx context.Context, d store.Draft) ([]int64, error) {
+	older, _, err := o.olderCopiesWith(ctx, d)
+	return older, err
+}
+
+// olderCopiesWith ist olderCopies mit den zurückgeholten Kopien darunter.
+func (o *draftOps) olderCopiesWith(ctx context.Context, d store.Draft) ([]int64, []int64, error) {
+	restored := map[[2]int64]bool{}
+	for _, rc := range append([]store.RemoteCopy{{MailboxID: d.RemoteMailboxID, UID: d.RemoteUID, UIDValidity: d.RemoteUIDValidity}},
+		d.RemotePrevious...) {
+		r, ok, err := o.svc.Store.RestoredOf(ctx, rc)
+		if err != nil {
+			return nil, nil, err
+		}
+		if ok && r.DraftID == d.ID {
+			restored[[2]int64{rc.MailboxID, r.UID}] = true
+		}
+	}
+	older, err := o.olderCopiesRaw(ctx, d, restored)
+	if err != nil {
+		return nil, nil, err
+	}
+	var back []int64
+	for _, u := range older {
+		for k := range restored {
+			if k[1] == u {
+				back = append(back, u)
+			}
+		}
+	}
+	return older, back, nil
+}
+
+func (o *draftOps) olderCopiesRaw(ctx context.Context, d store.Draft, restored map[[2]int64]bool) ([]int64, error) {
 	cur := d.RemoteMailboxID
 	boxes := []int64{}
 	if cur > 0 {
@@ -2100,7 +2267,12 @@ func (o *draftOps) olderCopies(ctx context.Context, d store.Draft) ([]int64, err
 	}
 	var older []int64
 	for _, c := range copies {
-		if c.MailboxID != cur || c.UID < newest {
+		current := c.MailboxID == d.RemoteMailboxID && c.UID == d.RemoteUID &&
+			(d.RemoteUIDValidity == 0 || c.UIDValidity == d.RemoteUIDValidity)
+		if current && !drafts.Status(d.Status).Closed() {
+			continue
+		}
+		if c.MailboxID != cur || c.UID < newest || restored[[2]int64{c.MailboxID, c.UID}] {
 			older = append(older, c.UID)
 		}
 	}

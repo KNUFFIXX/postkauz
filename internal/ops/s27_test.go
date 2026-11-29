@@ -85,11 +85,13 @@ func TestOlderDraftCopies(t *testing.T) {
 		!slices.Contains(g.Warnings, OlderCopiesWarning(id, 1)) {
 		t.Fatalf("two copies: %+v, list %d", g, n)
 	}
-	// Ein Mailclient speichert eine bearbeitete Fassung (höhere UID): Beide
-	// Kopien von PostKauz sind jetzt älter.
+	// Ein Mailclient speichert eine bearbeitete Fassung (höhere UID). Seit
+	// A13 Teil 3 (c) ist die aktuelle Kopie (remote_uid) nie „älter“ (auch
+	// wenn eine Kopie mit höherer UID liegt; draft cleanup nähme sie ohnehin
+	// nicht): älter bleibt nur die erste.
 	client := store.NewMessage{Link: store.LinkFlags{UID: 500, Draft: true}, MessageID: second.MessageIDHeader, ContentHash: "client", Size: 120}
 	e.mirror(t, []store.NewMessage{client}, nil, 501)
-	if g, n := count(); g.OlderCopies != 2 || n != 2 {
+	if g, n := count(); g.OlderCopies != 1 || n != 1 || slices.Contains(g.OlderCopyUIDs, second.RemoteUID) {
 		t.Fatalf("after the client saved a copy: %+v, list %d", g, n)
 	}
 	// Der Mensch löscht beide alten Kopien: keine Warnung mehr.

@@ -81,6 +81,11 @@ const (
 	copyGone                         // nicht mehr unter Ordner und UID, oder UIDVALIDITY anders
 	copyChanged                      // unter Ordner und UID mit anderem Inhalt
 	copyBusy                         // eine Aktion wartet oder läuft schon
+	// copyRestored (A13 Teil 3 (b)): PostKauz hat die Kopie erfolgreich in
+	// den Papierkorb gelegt, und der Mensch hat sie zurückgeholt (dieselben
+	// Bytes unter neuer UID im selben Entwürfe-Ordner). Übersprungen und
+	// gezählt; nie wieder Ziel, keine Übernahme, kein Umzug.
+	copyRestored
 )
 
 // classifyCopy ordnet eine abgelegte Kopie rc des Entwurfs d ein; bei
@@ -94,10 +99,37 @@ const (
 // Entwurfs ist (Store.MirrorMoved), ist sie umgezogen: eingeordnet wird
 // dann die neue Stelle, und moved ist die nachgeführte Kopie (sonst die
 // Nullkopie).
+//
+// A13 Teil 3 (b): Vorher gilt der Vermerk draft_restored/… (die Kopie
+// liegt unter der vermerkten neuen UID: copyRestored, moved ist die neue
+// Stelle). Ohne Vermerk ist ein Umzug eine Rückkehr, wenn das letzte
+// Ergebnis einer Aktion einer Herkunft eines Entwurfs auf die alte Stelle
+// ok war (PostKauz hat sie in den Papierkorb gelegt): copyRestored, moved
+// ist die neue Stelle; die schreibenden Wege vermerken das (recordSet).
 func classifyCopy(x *store.DraftTx, d store.Draft, inDrafts map[int64]bool, rc store.RemoteCopy) (copyClass, store.ServerCopy, store.RemoteCopy, error) {
 	cl, c, err := classifyAt(x, inDrafts, rc)
-	if err != nil || cl != copyGone || d.MessageIDHeader == "" {
+	if err != nil || cl != copyGone {
 		return cl, c, store.RemoteCopy{}, err
+	}
+	if r, ok, err := x.RestoredOf(rc); err != nil {
+		return 0, c, store.RemoteCopy{}, err
+	} else if ok {
+		nw := r.New()
+		ncl, nc, err := classifyAt(x, inDrafts, nw)
+		if err != nil {
+			return 0, nc, store.RemoteCopy{}, err
+		}
+		switch ncl {
+		case copyOwn, copyBusy:
+			return copyRestored, nc, nw, nil
+		case copyChanged, copyNotMirrored, copyOutside:
+			return ncl, nc, store.RemoteCopy{}, nil
+		}
+		// Unter der neuen UID weg: Der Vermerk endet (sweepRestored);
+		// weiter wie ohne Vermerk.
+	}
+	if d.MessageIDHeader == "" {
+		return cl, c, store.RemoteCopy{}, nil
 	}
 	cur, err := x.MailboxCursor(rc.MailboxID)
 	if err != nil || !cur.Found || cur.UIDValidity != rc.UIDValidity {
@@ -118,7 +150,15 @@ func classifyCopy(x *store.DraftTx, d store.Draft, inDrafts map[int64]bool, rc s
 	}
 	moved := store.RemoteCopy{MailboxID: rc.MailboxID, UID: uid, UIDValidity: uv, ContentHash: rc.ContentHash}
 	cl, c, err = classifyAt(x, inDrafts, moved)
-	return cl, c, moved, err
+	if err != nil {
+		return cl, c, moved, err
+	}
+	if _, _, res, ok, err := x.LastCopyResult(rc); err != nil {
+		return 0, c, store.RemoteCopy{}, err
+	} else if ok && res == store.TargetOK && (cl == copyOwn || cl == copyBusy) {
+		return copyRestored, c, moved, nil
+	}
+	return cl, c, moved, nil
 }
 
 // classifyAt ist classifyCopy ohne Umzug: die Kopie genau unter Ordner,
@@ -184,6 +224,11 @@ type copySet struct {
 	// moves: umgezogene Kopien (A12 Teil 1 (d) (iii)), alt → neu; die
 	// schreibenden Wege führen sie am Entwurf nach (recordMoves).
 	moves [][2]store.RemoteCopy
+	// restores: zurückgeholte Kopien (A13 Teil 3 (b)), alt → neu; die
+	// schreibenden Wege vermerken sie (recordRestores), remote_previous
+	// bleibt. restored zählt sie (auch in skipped).
+	restores [][2]store.RemoteCopy
+	restored int
 }
 
 func (cs *copySet) add(rc store.RemoteCopy, c store.ServerCopy) {
@@ -223,6 +268,12 @@ func collect(x *store.DraftTx, d store.Draft, inDrafts map[int64]bool, list []st
 		cl, c, moved, err := classifyCopy(x, d, inDrafts, rc)
 		if err != nil {
 			return err
+		}
+		if cl == copyRestored {
+			cs.restores = append(cs.restores, [2]store.RemoteCopy{rc, moved})
+			cs.restored++
+			cs.skipped++
+			continue
 		}
 		if moved.UID > 0 {
 			cs.moves = append(cs.moves, [2]store.RemoteCopy{rc, moved})
@@ -436,7 +487,7 @@ func (s *Service) cleanupAfterPush(x *store.DraftTx, d store.Draft, deny string,
 	if err := collect(x, d, inDrafts, d.RemotePrevious, []store.RemoteCopy{currentCopy(d)}, true, &cs); err != nil {
 		return err
 	}
-	if err := s.recordMoves(x, &d, cs.moves, now); err != nil {
+	if err := s.recordSet(x, &d, &cs, now); err != nil {
 		return err
 	}
 	if len(cs.targets) == 0 || (limit >= 0 && len(cs.targets) > limit) {
@@ -481,6 +532,9 @@ func (s *Service) RetryCleanup(ctx context.Context, accountID int64) (CleanupRep
 	var rep CleanupReport
 	now := s.now()
 	if err := s.sweepCleanupCounts(ctx, now); err != nil {
+		return rep, err
+	}
+	if err := s.sweepRestored(ctx); err != nil {
 		return rep, err
 	}
 	open, closed, err := s.Store.CleanupCandidates(ctx, accountID, now.Add(-CleanupWindow))
@@ -561,7 +615,7 @@ func (s *Service) retryOne(ctx context.Context, pre store.Draft, source, by stri
 		if err := collect(x, d, inDrafts, list, except, true, &cs); err != nil {
 			return err
 		}
-		if err := s.recordMoves(x, &d, cs.moves, now); err != nil {
+		if err := s.recordSet(x, &d, &cs, now); err != nil {
 			return err
 		}
 		if len(cs.targets) == 0 || len(cs.targets) > limit {
@@ -705,6 +759,64 @@ func ownCopiesFor(x *store.DraftTx, d store.Draft) (copySet, error) {
 	return cs, collect(x, d, inDrafts, d.RemotePrevious, []store.RemoteCopy{cur}, false, &cs)
 }
 
+// recordSet vermerkt, was collect gefunden hat: Umzüge (recordMoves) und
+// Rückkehr aus dem Papierkorb (recordRestores).
+func (s *Service) recordSet(x *store.DraftTx, d *store.Draft, cs *copySet, now time.Time) error {
+	if err := s.recordMoves(x, d, cs.moves, now); err != nil {
+		return err
+	}
+	return s.recordRestores(x, *d, cs.restores, now)
+}
+
+// ReasonRestored ist der Grund von drafts.remote_check, wenn eine Kopie, die
+// PostKauz in den Papierkorb gelegt hatte, im Mailprogramm zurückgeholt
+// wurde (A13 Teil 3 (b)).
+const ReasonRestored = "restored"
+
+// recordRestores schreibt je zurückgeholte Kopie den Vermerk
+// draft_restored/… (nur beim ersten Erkennen oder bei einer neuen UID) mit
+// Audit drafts.remote_check, Grund restored (alte und neue UID, ohne
+// Inhalt). remote_previous bleibt unverändert.
+func (s *Service) recordRestores(x *store.DraftTx, d store.Draft, restores [][2]store.RemoteCopy, now time.Time) error {
+	for _, rs := range restores {
+		old, nw := rs[0], rs[1]
+		if r, ok, err := x.RestoredOf(old); err != nil {
+			return err
+		} else if ok && r.UID == nw.UID {
+			continue
+		}
+		if err := x.SetRestored(store.RestoredCopy{Old: old, UID: nw.UID, DraftID: d.ID}); err != nil {
+			return err
+		}
+		if err := s.remoteEvent(x, d, ReasonRestored, now, map[string]any{"via": ReasonRestored, "mailbox_id": old.MailboxID,
+			"old_uid": old.UID, "new_uid": nw.UID, "uid": nw.UID, "remote": d.RemoteState}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sweepRestored beendet Vermerke, deren Kopie unter der neuen UID laut
+// Spiegel nicht mehr da ist (A13 Teil 3 (b); Muster copyGoneFromMirror).
+func (s *Service) sweepRestored(ctx context.Context) error {
+	list, err := s.Store.RestoredCopies(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range list {
+		gone, err := s.copyGoneFromMirror(ctx, r.New())
+		if err != nil {
+			return err
+		}
+		if gone {
+			if err := s.Store.DeleteRestored(ctx, r.Old); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // recordMoves führt umgezogene Kopien am Entwurf nach (A12 Teil 1 (d)
 // (iii)), in der Transaktion des Aufrufers: den Eintrag in remote_previous
 // (bzw. bei einem geschlossenen Entwurf auch die aktuelle Kopie) auf die
@@ -756,6 +868,10 @@ const (
 	// Nachlauf bei diesem Entwurf nie aufräumt (updateCleanupApplies
 	// falsch: Status ready, zuletzt von jemand anderem geändert, geplant).
 	PrevKept = "kept"
+	// PrevRestored (A13 Teil 3 (b)): PostKauz hatte die Kopie in den
+	// Papierkorb gelegt, der Mensch hat sie im Mailprogramm zurückgeholt
+	// (UID ist die neue); nur der Mensch entfernt sie. Vorrang vor kept.
+	PrevRestored = "restored"
 )
 
 // PreviousCopy ist der Stand einer früheren Kopie.
@@ -763,13 +879,19 @@ type PreviousCopy struct {
 	UID      int64
 	State    string
 	ActionID int64
+	// OldUID: bei restored die UID, unter der PostKauz die Kopie abgelegt
+	// hatte.
+	OldUID int64
 }
 
 // PreviousCopyStates ordnet die früheren Kopien eines Entwurfs ein, die laut
 // Spiegel im Entwürfe-Ordner liegen oder dort noch nicht gespiegelt sind
-// (lesend; dieselbe Einordnung wie das Aufräumen, classifyCopy).
+// (lesend; dieselbe Einordnung wie das Aufräumen, classifyCopy). Bei einem
+// geschlossenen Entwurf auch die zuletzt abgelegte Kopie (A13 Teil 3 (b):
+// closed_note nennt zurückgeholte Kopien).
 func (s *Service) PreviousCopyStates(ctx context.Context, d store.Draft) ([]PreviousCopy, error) {
-	if len(d.RemotePrevious) == 0 {
+	closed := Status(d.Status).Closed()
+	if len(d.RemotePrevious) == 0 && !(closed && d.RemoteUID > 0) {
 		return nil, nil
 	}
 	acts, err := s.Store.DraftCleanupActions(ctx, d)
@@ -804,7 +926,11 @@ func (s *Service) PreviousCopyStates(ctx context.Context, d store.Draft) ([]Prev
 			return err
 		}
 		seen := []store.RemoteCopy{currentCopy(d)}
-		for _, rc := range d.RemotePrevious {
+		list := d.RemotePrevious
+		if closed {
+			seen, list = nil, append([]store.RemoteCopy{currentCopy(d)}, d.RemotePrevious...)
+		}
+		for _, rc := range list {
 			dup := false
 			for _, o := range seen {
 				dup = dup || sameCopy(o, rc)
@@ -817,11 +943,14 @@ func (s *Service) PreviousCopyStates(ctx context.Context, d store.Draft) ([]Prev
 			if err != nil {
 				return err
 			}
+			old := rc.UID
 			if moved.UID > 0 {
 				rc = moved
 			}
 			pc := PreviousCopy{UID: rc.UID}
 			switch cl {
+			case copyRestored:
+				pc.State, pc.OldUID = PrevRestored, old
 			case copyBusy:
 				pc.State, pc.ActionID = PrevQueued, waiting(rc.MailboxID, rc.UID)
 			case copyOwn:

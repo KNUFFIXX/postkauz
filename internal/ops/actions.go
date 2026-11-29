@@ -988,11 +988,36 @@ func DraftsCleanupCopies(d Deps) Operation {
 			if err != nil {
 				return nil, err
 			}
-			for _, p := range dr.RemotePrevious {
+			list := dr.RemotePrevious
+			if drafts.Status(dr.Status).Closed() && dr.RemoteUID > 0 {
+				// A13 Teil 3 (b): Bei einem geschlossenen Entwurf zählt auch
+				// die zuletzt abgelegte Kopie, wenn der Mensch sie aus dem
+				// Papierkorb zurückgeholt hat (Vermerk).
+				cur := store.RemoteCopy{MailboxID: dr.RemoteMailboxID, UID: dr.RemoteUID, UIDValidity: dr.RemoteUIDValidity,
+					ContentHash: dr.PushedContentHash}
+				if _, ok, err := o.drafts.Store.RestoredOf(ctx, cur); err != nil {
+					return nil, err
+				} else if ok {
+					list = append([]store.RemoteCopy{cur}, list...)
+				}
+			}
+			seen := map[[2]int64]bool{}
+			for _, p := range list {
 				if p.UIDValidity == 0 || p.UID <= 0 || p.ContentHash == "" || !inDrafts[p.MailboxID] {
 					out.Skipped++
 					continue
 				}
+				// A13 Teil 3 (b): Eine zurückgeholte Kopie liegt unter der
+				// neuen UID aus dem Vermerk; geprüft wird wie sonst der Hash.
+				if r, ok, err := o.drafts.Store.RestoredOf(ctx, p); err != nil {
+					return nil, err
+				} else if ok {
+					p.UID = r.UID
+				}
+				if seen[[2]int64{p.MailboxID, p.UID}] {
+					continue
+				}
+				seen[[2]int64{p.MailboxID, p.UID}] = true
 				c, hash, ok, err := o.st.CopyAt(ctx, p.MailboxID, uint32(p.UID))
 				if err != nil {
 					return nil, err

@@ -239,8 +239,12 @@ func (s *SQLite) DeleteCleanupCount(ctx context.Context, c RemoteCopy) error {
 // Zustand der Aktion und Ergebnis des Ziels ("" = offen). ok false: keine
 // solche Aktion.
 func (s *SQLite) LastCopyResult(ctx context.Context, c RemoteCopy) (actionID int64, state, result string, ok bool, err error) {
+	return lastCopyResult(ctx, s.db, c)
+}
+
+func lastCopyResult(ctx context.Context, q rowQuerier, c RemoteCopy) (actionID int64, state, result string, ok bool, err error) {
 	var res sql.NullString
-	err = s.db.QueryRowContext(ctx, `SELECT a.id, a.state, t.result FROM actions a JOIN action_targets t ON t.action_id = a.id
+	err = q.QueryRowContext(ctx, `SELECT a.id, a.state, t.result FROM actions a JOIN action_targets t ON t.action_id = a.id
 		WHERE t.mailbox_id = ? AND t.uid = ? AND t.uidvalidity = ? AND json_extract(a.params, '$.source') IN (?, ?, ?)
 		ORDER BY a.id DESC LIMIT 1`, c.MailboxID, c.UID, int64(c.UIDValidity),
 		ActionSourceDraftSupersede, ActionSourceDraftUpdate, ActionSourceDraftDiscard).Scan(&actionID, &state, &res)
