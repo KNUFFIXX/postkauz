@@ -101,3 +101,23 @@ Nicht umgesetzt (Ertrag zu klein für den Aufwand): Vollscan des schmalen Index 
 
 - Direkt nach dem Sync (`index`-Job, Transaktionen zu 200 Nachrichten, Text falten und stemmen, beide Tabellen schreiben): 99.800 Nachrichten in 104 s, 959/s. Beim Neuaufbau aus leerem Index (`POSTKAUZ_S17_REINDEX=1`, während parallel `make check` lief) 120 s, 834/s. Für 100.000 Nachrichten also knapp zwei Minuten einmalig nach dem Erstsync; danach nur neue und geänderte Nachrichten.
 - Größe: Wortindex 67 MB, Trigram-Index 180 MB (rund 1,1 bzw. 2,7 KB je Nachricht bei 1,6 KB Rohmail; Trigramme kosten Platz). Die Datenbank wächst von 253 auf 500 MB.
+
+## A13: Fotos (`has:photo`, `has_photos`), 29.11.2026
+
+Gemessen in der Bau-Sitzung von A13 mit einer frisch gebauten Datenbank wie oben (`TestS17BuildMeasurementDB`, 99.800 Nachrichten, 508 MB, 30.719 Anhänge, davon 2.365 JPEG und 6.461 PNG, alle unter 3 KB), 4 Kerne, Go 1.27.3, gleichzeitig lief zeitweise `make race`. „Vorher“ ist die Basis `7e96211` (ohne `has:photo`), „nachher“ der Stand von A13 (jeder Treffer trägt zusätzlich `has_photos`, eine Unterabfrage je Treffer der Seite). Weil der Korpus keine Fotos enthält (alle Bilder unter 20 KB), lief „nachher“ zusätzlich auf einer Kopie, in der alle 2.365 JPEG-Zeilen `size = 51200` haben (synthetisch, nur für die Messung).
+
+| Anfrage | vorher Median | nachher Median | nachher mit Fotos: Treffer / Median / max |
+|---|---:|---:|---:|
+| `Rechnung` | 106 ms | 119 ms | 49045 / 121 ms / 164 ms |
+| `prüfen` | 73 ms | 71 ms | 27490 / 76 ms / 89 ms |
+| `ab` | 113 ms | 116 ms | 44382 / 119 ms / 151 ms |
+| `in:INBOX Heizung` | 34 ms | 37 ms | 1790 / 40 ms / 57 ms |
+| `has:attachment` | 3 ms | 4 ms | 16366 / 4 ms / 4 ms |
+| `in:Archiv/2024` | 60 ms | 64 ms | 36255 / 60 ms / 63 ms |
+| `has:photo` (neu) | – | 17 ms (0 Treffer) | 2302 / 21 ms / 22 ms |
+| `has:photo Rechnung` (neu) | – | 77 ms (0 Treffer) | 1120 / 94 ms / 118 ms |
+| `-has:photo Rechnung` (neu) | – | 133 ms | 47925 / 149 ms / 185 ms |
+
+Langsamste Einzelanfrage nachher 185 ms (Ziel unter 300 ms). **Bewertung:** Die Abfrage `has:photo` ist eine Menge über `attachments` (Bedingung auf `content_type`, `size`, Wiederkehr über den vorhandenen Index `attachments_sha256`); ohne Index auf `content_type` liest sie die rund 31.000 Anhangszeilen in etwa 20 ms. Das reicht; ein Index (ein Schema-Upgrade) ist nicht nötig. 63 der 2.365 synthetischen „Fotos“ sind wegen derselben Bytes in mehreren Nachrichten „other“ (Wiederkehr). Die übrigen Anfragen bleiben im Rahmen der üblichen Schwankung (±20 %).
+
+Nachmessen wie oben (`POSTKAUZ_S17_DB=… go test -run TestS17SearchMeasurement -v ./internal/jobs/`); die Liste der Anfragen enthält seit A13 die drei Zeilen mit `has:photo`.

@@ -89,6 +89,10 @@ func TestS17SearchMeasurement(t *testing.T) {
 		{"Betreff-Operator", "subject:Zwangsvollstreckung"},
 		{"Ordner + Wort", "in:INBOX Heizung"},
 		{"nur Operator (Datum sortiert)", "has:attachment"},
+		// A13 Teil 2 (c): Fotos (Menge über attachments, ohne eigenen Index).
+		{"Foto (A13)", "has:photo"},
+		{"Foto + Wort (A13)", "has:photo Rechnung"},
+		{"ohne Foto + Wort (A13)", "-has:photo Rechnung"},
 		{"nur Datum", "after:2025-01-01 before:2025-02-01"},
 		{"nur Ordner", "in:Archiv/2024"},
 		{"kein Treffer", "Xylophon"},
