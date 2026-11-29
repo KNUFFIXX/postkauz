@@ -264,6 +264,21 @@ Gut zu wissen (V8, Betreiber 28.10.2026): In Ordner mit Rolle Spam (`junk`), Ent
 2. Wie 1.7c: keine offene Aktion der Herkunft `draft_update` oder `draft_discard`.
 3. rc9 lässt den Vermerk `draft_edited/<id>` in `meta` liegen (es liest ihn nicht) und versteht die nachgeführte UID nach `moved` wie jede andere abgelegte Kopie (es prüft sie aber wieder streng: ein von Gmail umgelegter großer Entwurf kann unter rc9 wieder `taken_over` werden). Entwürfe, die rc10 als `taken_over` (Weiterbearbeitung) vermerkt hat, bleiben unter rc9 `taken_over`, bis die Fassung verschwindet.
 
+### 1.7e Große Entwürfe und Rückweg von 0.3.0-rc11 auf 0.3.0-rc10 (A13)
+
+**Große Entwürfe:** Bis 0.3.0-rc10 brach der Watchdog die Ablage großer Entwürfe (ab etwa 10 MB) nach 30 s ab, weil Gmail erst nach seiner Verarbeitung antwortet (Abnahme D18 B.2b); abhilfe war `[imap] command_timeout = "3m"`. Seit 0.3.0-rc11 zählen geschriebene Bytes als Aktivität, und nach der Nachricht gilt bis zur Antwort eine eigene Frist (30 s + 10 s je MiB; ADR-007 Nachtrag 2). **Wer `command_timeout` wegen großer Entwürfe hochgesetzt hat, nimmt die Zeile nach der Abnahme D19 wieder heraus** (sie macht sonst auch hängende Verbindungen beim Sync erst nach 3 min sichtbar):
+
+```powershell
+notepad <Datenordner>\config.toml
+postkauz.exe doctor --data-dir <Datenordner> --config <Datenordner>\config.toml
+```
+
+**Rückweg von 0.3.0-rc11 auf 0.3.0-rc10:** kein Schema-Upgrade (Schema 22), keine neue Herkunft einer Aktion. Zu beachten:
+
+1. **0.3.0-rc10 braucht für große Entwürfe wieder `[imap] command_timeout` von etwa 3 min** (`command_timeout = "3m"` im Abschnitt `[imap]`), sonst legt es Entwürfe ab etwa 10 MB nie ab.
+2. Wie 1.7c: keine offene Aktion der Herkunft `draft_update` oder `draft_discard` (die Herkünfte kennt jedes Programm ab 0.3.0-rc9).
+3. Den Vermerk eines gescheiterten Ablageversuchs (`failed_at`, `failure` im JSON von `push_attempt`) überliest 0.3.0-rc10; es sagt dann wieder „being stored …“.
+
 ### 1.8 Zusammenspiel mit dem Audit-Export
 
 Beide Aufgaben vertragen sich: Der Audit-Export liest nur das Audit und schreibt Dateien an den zweiten Ort; der Dauer-Sync hält nur die Sperren der Konten. Richte den Export ein, wie im README („Daily audit export“) beschrieben, mit **denselben** Pfaden:

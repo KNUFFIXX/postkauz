@@ -23,12 +23,18 @@
 // sowie IDLE mit eigenem Neustart (idle.go).
 //
 // Watchdog (ADR-007, Nachtrag 16.10.2026): Er misst Schweigen und hat eine
-// Obergrenze. Er schlägt zu, wenn der Server CommandTimeout lang kein Byte
-// geschickt hat (Zeit in einem Rückruf des Aufrufers, z. B. Blob schreiben
-// und parsen in FetchRaw, zählt nicht als Schweigen) oder wenn ein Kommando
-// insgesamt länger als CommandMaxDuration läuft (Standard 10 min; ein
-// Server, der ständig wenige Bytes schickt, hält ein Kommando so nicht
-// beliebig lange offen).
+// Obergrenze. Er schlägt zu, wenn auf der Verbindung CommandTimeout lang
+// kein Byte geflossen ist, weder gelesen noch geschrieben (Zeit in einem
+// Rückruf des Aufrufers, z. B. Blob schreiben und parsen in FetchRaw, zählt
+// nicht als Schweigen), oder wenn ein Kommando insgesamt länger als
+// CommandMaxDuration läuft (Standard 10 min; ein Server, der ständig wenige
+// Bytes schickt, hält ein Kommando so nicht beliebig lange offen).
+//
+// Nachtrag 2 zu ADR-007 (A13 Teil 4): Geschriebene Bytes zählen als
+// Aktivität (activityConn.Write in Stücken von höchstens 64 KiB), und nach
+// dem vollständig geschriebenen Literal eines APPEND gilt bis zur Antwort
+// eine längere Frist (appendResponseTimeout): Gmail antwortet auf einen
+// großen APPEND erst nach seiner Verarbeitung (Abnahme D18 B.2b).
 //
 // Timer (A01 N1, Go 1.27: Timer-Kanäle sind immer synchron, asynctimerchan
 // gibt es nicht mehr): guard setzt seinen Timer nur nach einem Empfang aus
@@ -130,11 +136,49 @@ type Client struct {
 	// expunges zählt die EXPUNGE-Antworten des Servers (Move erkennt
 	// daran ohne COPYUID, ob er etwas verschoben hat; V11).
 	expunges atomic.Uint64
+	// respTimeout ersetzt bis zum Ende des laufenden Kommandos die
+	// Schweigefrist timeout (0 = timeout); AppendInfo setzt sie nach dem
+	// Literal, guard setzt sie zu Beginn jedes Kommandos zurück (A13 Teil 4
+	// (b)). Nanosekunden.
+	respTimeout atomic.Int64
 }
 
-// activityConn merkt sich den Zeitpunkt des letzten gelesenen Bytes. Der
-// Watchdog misst daran, ob der Server schweigt; ein langer FETCH über eine
-// langsame Leitung bricht deshalb nicht ab, solange Daten fließen.
+// silence ist die gerade gültige Schweigefrist (timeout oder die Frist nach
+// dem Literal eines APPEND).
+func (c *Client) silence() time.Duration {
+	if v := time.Duration(c.respTimeout.Load()); v > 0 {
+		return v
+	}
+	return c.timeout
+}
+
+// Antwortfrist nach dem Literal eines APPEND (A13 Teil 4 (b), ADR-007
+// Nachtrag 2): max(CommandTimeout, appendRespBase + appendRespPerMiB je volle
+// MiB des Literals), unter 1 MiB CommandTimeout; die Obergrenze
+// CommandMaxDuration gilt unverändert. Beleg: Abnahme D18 B.2b (29.11.2026):
+// Gmail antwortete auf eine Nachricht von etwa 15,6 MB (Anhang 11 MB) erst
+// nach etwa 1:45 min, nach schnellem Hochladen (23 MB in 7 s); das Skript
+// D18 rechnet mit 60 bis 100 s. 15 MiB → 180 s, 16 MiB → 190 s: knapp das
+// Doppelte des Gemessenen, und ein stummer Server fällt weiter nach Minuten
+// auf, nicht erst nach der Obergrenze.
+const (
+	appendRespBase   = 30 * time.Second
+	appendRespPerMiB = 10 * time.Second
+)
+
+// appendResponseTimeout ist die Frist nach dem Literal (size Bytes).
+func appendResponseTimeout(base time.Duration, size int64) time.Duration {
+	mib := size >> 20
+	if mib <= 0 {
+		return base
+	}
+	return max(base, appendRespBase+time.Duration(mib)*appendRespPerMiB)
+}
+
+// activityConn merkt sich den Zeitpunkt des letzten gelesenen oder
+// geschriebenen Bytes. Der Watchdog misst daran, ob die Verbindung ruht;
+// ein langer FETCH oder APPEND über eine langsame Leitung bricht deshalb
+// nicht ab, solange Daten fließen.
 type activityConn struct {
 	net.Conn
 	last atomic.Int64 // UnixNano
@@ -149,6 +193,40 @@ func (a *activityConn) Read(p []byte) (int, error) {
 		a.touch()
 	}
 	return n, err
+}
+
+// writeChunk ist das größte Stück, das Write auf einmal an die Verbindung
+// darunter gibt (A13 Teil 4 (a)).
+const writeChunk = 64 << 10
+
+// Write gibt p in Stücken von höchstens writeChunk weiter und führt nach
+// jedem Stück mit n > 0 den Zeitpunkt nach. Grund: go-imap gibt einen
+// Literal über bufio.Writer bei leerem Puffer in einem einzigen Aufruf
+// weiter, und tls.Conn.Write kehrt erst nach dem letzten Byte zurück; ein
+// Nachführen nach dem ganzen Aufruf zählte erst am Ende des Uploads
+// (Gegenprüfung A13: 16 MiB, Server liest 256 KiB/s → Abbruch nach 30 s;
+// in Stücken fertig nach etwa 1 min ohne Abbruch).
+func (a *activityConn) Write(p []byte) (int, error) {
+	total := 0
+	for len(p) > 0 {
+		chunk := p
+		if len(chunk) > writeChunk {
+			chunk = chunk[:writeChunk]
+		}
+		n, err := a.Conn.Write(chunk)
+		if n > 0 {
+			a.touch()
+		}
+		total += n
+		if err != nil {
+			return total, err
+		}
+		if n < len(chunk) {
+			return total, io.ErrShortWrite
+		}
+		p = p[n:]
+	}
+	return total, nil
 }
 
 func (a *activityConn) touch() { a.last.Store(time.Now().UnixNano()) }
@@ -185,7 +263,9 @@ func (s serverReader) Read(p []byte) (int, error) {
 	return s.r.Read(p)
 }
 
-func (a *activityConn) lastRead() time.Time {
+// lastActive ist der Zeitpunkt des letzten gelesenen oder geschriebenen
+// Bytes (oder des Endes eines Rückrufs).
+func (a *activityConn) lastActive() time.Time {
 	if a == nil {
 		return time.Time{}
 	}
@@ -390,7 +470,7 @@ func dial(dialCtx, lifeCtx context.Context, cfg Config) (*Client, error) {
 
 // Gründe, aus denen der Watchdog zuschlägt.
 const (
-	watchSilence = 1 // Server hat CommandTimeout lang geschwiegen
+	watchSilence = 1 // Verbindung ruhte die gültige Schweigefrist lang
 	watchTotal   = 2 // Kommando lief länger als CommandMaxDuration
 )
 
@@ -401,29 +481,32 @@ func (c *Client) watchdogDue(start, now time.Time) (time.Duration, int) {
 	if c.maxDur > 0 && totalLeft <= 0 {
 		return 0, watchTotal
 	}
+	timeout := c.silence()
 	if c.maxDur <= 0 {
-		totalLeft = c.timeout
+		totalLeft = timeout
 	}
 	if c.act.isBusy() {
 		// Rückruf läuft: kein Schweigen; später wieder prüfen.
-		return min(c.timeout, totalLeft), 0
+		return min(timeout, totalLeft), 0
 	}
 	last := start
-	if la := c.act.lastRead(); la.After(last) {
+	if la := c.act.lastActive(); la.After(last) {
 		last = la
 	}
-	silentLeft := c.timeout - now.Sub(last)
+	silentLeft := timeout - now.Sub(last)
 	if silentLeft <= 0 {
 		return 0, watchSilence
 	}
 	return min(silentLeft, totalLeft), 0
 }
 
-// guard ist der Watchdog: f läuft, bis es fertig ist. Schweigt der Server
-// länger als CommandTimeout (kein gelesenes Byte seit Start bzw. seit dem
-// letzten Byte; Rückrufe ausgenommen) oder dauert f insgesamt länger als
-// CommandMaxDuration, wird die Verbindung über closeFn geschlossen und
-// ErrConnection gemeldet.
+// guard ist der Watchdog: f läuft, bis es fertig ist. Ruht die Verbindung
+// länger als die gültige Schweigefrist (kein gelesenes oder geschriebenes
+// Byte seit Start bzw. seit dem letzten Byte; Rückrufe ausgenommen; Frist
+// CommandTimeout, nach dem Literal eines APPEND appendResponseTimeout) oder
+// dauert f insgesamt länger als CommandMaxDuration, wird die Verbindung über
+// closeFn geschlossen und ErrConnection gemeldet; die Meldung nennt die
+// Frist, die gegolten hat.
 //
 // Timer-Modell (Go 1.27, synchrone Timer-Kanäle): Der Timer wird nur nach
 // einem Empfang aus t.C per Reset neu gestellt und per defer gestoppt; es
@@ -431,7 +514,9 @@ func (c *Client) watchdogDue(start, now time.Time) (time.Duration, int) {
 // der Code verlässt (Belege: synctest_test.go).
 func (c *Client) guard(f func() error, closeFn func()) error {
 	start := time.Now()
+	c.respTimeout.Store(0)
 	var reason atomic.Int32
+	var limit atomic.Int64 // Schweigefrist beim Zuschlagen
 	done := make(chan struct{})
 	first, _ := c.watchdogDue(start, start)
 	// Der Watchdog läuft unter crash.Go (A02 A5). Endet er durch einen
@@ -458,6 +543,7 @@ func (c *Client) guard(f func() error, closeFn func()) error {
 					continue
 				}
 				reason.Store(int32(why))
+				limit.Store(int64(c.silence()))
 				ok = true
 				closeFn()
 				return nil
@@ -471,12 +557,20 @@ func (c *Client) guard(f func() error, closeFn func()) error {
 	}
 	switch reason.Load() {
 	case watchSilence:
-		return fmt.Errorf("%w: server did not answer within %s (watchdog closed the connection)", provider.ErrConnection, c.timeout)
+		return watchdogError(fmt.Sprintf("server did not answer within %s (watchdog closed the connection)", time.Duration(limit.Load())))
 	case watchTotal:
-		return fmt.Errorf("%w: command did not finish within %s (watchdog closed the connection)", provider.ErrConnection, c.maxDur)
+		return watchdogError(fmt.Sprintf("command did not finish within %s (watchdog closed the connection)", c.maxDur))
 	}
 	return err
 }
+
+// watchdogError ist der Fehler des Watchdogs: ErrConnection (wiederholbar)
+// und ErrTimeout (A13 Teil 4 (c): der Push vermerkt die Art „timeout“).
+// Der Text beginnt wie bisher mit dem von ErrConnection.
+type watchdogError string
+
+func (e watchdogError) Error() string   { return provider.ErrConnection.Error() + ": " + string(e) }
+func (e watchdogError) Unwrap() []error { return []error{provider.ErrConnection, provider.ErrTimeout} }
 
 func (c *Client) run(f func() error) error {
 	err := c.guard(f, func() { _ = c.c.Close() })

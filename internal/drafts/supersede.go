@@ -164,6 +164,11 @@ func (s *Service) Supersede(ctx context.Context, r SupersedeRequest) (SupersedeR
 		// Nachtrag 1 zu A07, B4: Läuft noch eine Ablage (offener Versuch
 		// oder eine neue Kopie wartet), ist unklar, welche Kopie im Ordner
 		// liegt; dann nicht.
+		if n := AttemptFailureNote(old.PushAttempt); n != "" {
+			// A13 Teil 4 (c).
+			return denied(ReasonPushInProgress, "draft %d: %s; PostKauz tries again with the next sync; "+
+				"the human can close it now (postkauz draft abandon %d)", old.ID, n, old.ID)
+		}
 		if old.PushAttempt != nil || old.RemoteState == RemotePending {
 			return denied(ReasonPushInProgress, "a copy of draft %d is being put into the Drafts folder; try again after the next sync", old.ID)
 		}

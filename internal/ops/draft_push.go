@@ -9,6 +9,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/compose"
 	"github.com/KNUFFIXX/postkauz/internal/drafts"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
+	"github.com/KNUFFIXX/postkauz/internal/provider"
 	"github.com/KNUFFIXX/postkauz/internal/store"
 )
 
@@ -343,6 +344,17 @@ func (p *DraftPusher) pushOne(ctx context.Context, acc store.Account, mailboxID,
 		return svc.Rejected(ctx, d.ID)
 	}
 	if err != nil {
+		if errors.Is(err, provider.ErrConnection) {
+			// A13 Teil 4 (c): vermerken, damit remote_note und die
+			// Ablehnung push_in_progress den Grund nennen.
+			kind := drafts.AttemptConnection
+			if errors.Is(err, provider.ErrTimeout) {
+				kind = drafts.AttemptTimeout
+			}
+			if ferr := svc.AttemptFailed(context.WithoutCancel(ctx), d.ID, kind); ferr != nil {
+				return errors.Join(err, ferr)
+			}
+		}
 		return err
 	}
 	if _, _, err := svc.Pushed(ctx, d.ID, fp, drafts.PushedCopy{MailboxID: mailboxID, UIDValidity: cp.UIDValidity, UID: int64(cp.UID),

@@ -103,6 +103,12 @@ func (s *Service) Discard(ctx context.Context, r DiscardRequest) (DiscardResult,
 				return denied(ReasonPushInProgress, "the mail server refused to store the changed draft %d in the Drafts folder; "+
 					"only the human closes it (draft abandon)", d.ID)
 			}
+			if n := AttemptFailureNote(d.PushAttempt); n != "" {
+				// A13 Teil 4 (c): Der Versuch kann trotzdem eine Kopie
+				// hinterlassen haben; der Agent bekommt keine neue Befugnis.
+				return denied(ReasonPushInProgress, "draft %d: %s; PostKauz tries again with the next sync; "+
+					"the human can close it now (postkauz draft abandon %d)", d.ID, n, d.ID)
+			}
 			return denied(ReasonPushInProgress, "a copy of draft %d is being put into the Drafts folder; try again after the next sync", d.ID)
 		case d.RemoteState == RemotePending:
 			// Nie abgelegt: schließen ohne Aktion; der Push lässt

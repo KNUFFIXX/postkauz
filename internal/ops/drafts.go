@@ -198,6 +198,11 @@ func remoteNoteInfo(d store.Draft, in noteInfo) string {
 		if d.PushHold != "" {
 			return pushHoldNote(d.PushHold)
 		}
+		if n := drafts.AttemptFailureNote(d.PushAttempt); n != "" {
+			// A13 Teil 4 (c): Der letzte APPEND endete mit einem
+			// Verbindungsfehler.
+			return n + "; PostKauz tries again with the next sync"
+		}
 		if d.PushAttempt != nil {
 			// A12 Teil 1 (d) (vi): Ein APPEND läuft; große Nachrichten
 			// brauchen 60–100 s, das ist kein Hänger.

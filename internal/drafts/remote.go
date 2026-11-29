@@ -63,6 +63,9 @@ const (
 	// (ein neuer Versuch ersetzt ihn, oder der Entwürfe-Ordner ist
 	// gespiegelt und die Kopie fehlt); Abschluss mit Ergebnis error.
 	ReasonAttemptWithoutCopy = "attempt_without_copy"
+	// ReasonConnectionFailed (A13 Teil 4 (c)): Der APPEND eines Versuchs
+	// endete mit einem Verbindungsfehler; der Start-Eintrag bleibt offen.
+	ReasonConnectionFailed = "connection_failed"
 )
 
 // pushEvent baut einen Audit-Eintrag des Pushs (Akteur system): Start
@@ -545,6 +548,53 @@ func (s *Service) Attempt(ctx context.Context, id int64, a store.PushAttempt) er
 		d.PushAttempt = &a
 		return x.UpdateDraft(d)
 	})
+}
+
+// Arten eines gescheiterten Ablageversuchs (store.PushAttempt.Failure).
+const (
+	// AttemptTimeout: Der Watchdog hat die Verbindung geschlossen.
+	AttemptTimeout = "timeout"
+	// AttemptConnection: ein anderer Verbindungsfehler.
+	AttemptConnection = "connection"
+)
+
+// AttemptFailed vermerkt am offenen Versuch, dass sein APPEND mit einem
+// Verbindungsfehler endete (A13 Teil 4 (c)): failed_at und failure (kind)
+// im JSON von push_attempt, Audit drafts.push mit Ergebnis error und Grund
+// connection_failed, ohne ref_id. Der Start-Eintrag bleibt offen; ihn
+// schließt wie bisher der nächste Versuch (attempt_without_copy) oder der
+// Vermerk der Kopie (appended, adopted). Ohne offenen Versuch nichts.
+func (s *Service) AttemptFailed(ctx context.Context, id int64, kind string) error {
+	now := s.now()
+	return s.tx(ctx, func(x *store.DraftTx) error {
+		d, err := x.Draft(id)
+		if err != nil {
+			return err
+		}
+		a := d.PushAttempt
+		if a == nil {
+			return nil
+		}
+		a.FailedAt, a.Failure = now.UTC().Format(time.RFC3339), kind
+		if _, err := x.AppendAudit(s.pushEvent(now, d, audit.ResultError, ReasonConnectionFailed, 0,
+			map[string]any{"mailbox_id": a.MailboxID, "failure": kind})); err != nil {
+			return err
+		}
+		return x.UpdateDraft(d)
+	})
+}
+
+// AttemptFailureNote nennt einen gescheiterten Ablageversuch knapp
+// (Zeitpunkt, Art; A13 Teil 4 (c)); "" ohne Vermerk.
+func AttemptFailureNote(a *store.PushAttempt) string {
+	if a == nil || a.FailedAt == "" {
+		return ""
+	}
+	what := "the connection to the server failed"
+	if a.Failure == AttemptTimeout {
+		what = "the server did not answer in time"
+	}
+	return "the last attempt to store it in the Drafts folder failed at " + a.FailedAt + " (" + what + ")"
 }
 
 // Rejected vermerkt, dass der Server das Ablegen eines Entwurfs abgelehnt

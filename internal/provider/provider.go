@@ -39,6 +39,10 @@ var (
 	// ErrConnection: Server nicht erreichbar, TLS-Fehler oder Zeitüberschreitung
 	// (Watchdog). Wiederholbar mit Backoff; CLI-Exit-Code 5.
 	ErrConnection = errors.New("provider: connection failed")
+	// ErrTimeout begleitet ErrConnection, wenn der Watchdog die Verbindung
+	// geschlossen hat (Schweigen oder Obergrenze; A13 Teil 4 (c)): Der
+	// Push vermerkt dann die Art „timeout“ statt „connection“. Allein nie.
+	ErrTimeout = errors.New("provider: the server did not answer in time")
 	// ErrProtocol: Der Server hat eine Antwort geschickt, die sich nicht
 	// lesen lässt (z. B. falsche Literal-Länge). Die Verbindung ist danach
 	// unbrauchbar; dasselbe Kommando zu wiederholen hilft nicht. Der Sync

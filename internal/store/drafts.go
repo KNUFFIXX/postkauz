@@ -142,6 +142,12 @@ type PushAttempt struct {
 	// Audit (A7, seit T1b); der Abschluss verweist mit ref_id darauf. 0 bei
 	// Versuchen älterer Versionen.
 	AuditID int64 `json:"audit_id,omitempty"`
+	// FailedAt und Failure (A13 Teil 4 (c)): Der APPEND dieses Versuchs
+	// endete mit einem Verbindungsfehler (RFC 3339 in UTC; Art „timeout“
+	// oder „connection“, nie Text des Servers). Der Versuch bleibt offen:
+	// eine Kopie kann trotzdem abgelegt sein (0.3.0-rc10 überliest beides).
+	FailedAt string `json:"failed_at,omitempty"`
+	Failure  string `json:"failure,omitempty"`
 }
 
 // RemoteCopy ist eine frühere Kopie eines Entwurfs im Entwürfe-Ordner.

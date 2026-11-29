@@ -699,6 +699,12 @@ func (c *Client) AppendInfo(mailbox string, raw []byte, flags []string, date tim
 		if err := cmd.Close(); err != nil {
 			return err
 		}
+		// A13 Teil 4 (b): Der Literal ist an die Verbindung übergeben; bis
+		// zur Antwort gilt die längere Frist, gemessen ab jetzt.
+		if c.act != nil {
+			c.act.touch()
+		}
+		c.respTimeout.Store(int64(appendResponseTimeout(c.timeout, int64(len(raw)))))
 		var err error
 		data, err = cmd.Wait()
 		return err

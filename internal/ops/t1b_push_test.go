@@ -20,7 +20,15 @@ func (e *pushEnv) pushCalls(t *testing.T) []store.AuditRecord {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return recs
+	// A13 Teil 4 (c): Der Vermerk eines Verbindungsfehlers ist ein eigenes
+	// Systemereignis ohne ref_id, kein Start eines Versuchs.
+	out := recs[:0]
+	for _, r := range recs {
+		if r.Reason != drafts.ReasonConnectionFailed {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // A7: Vor dem APPEND steht im Audit ein Eintrag drafts.push mit Ergebnis

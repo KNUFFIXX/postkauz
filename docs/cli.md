@@ -443,7 +443,7 @@ Festgelegt in `internal/cli/exit.go`, getestet in `internal/cli/contract_test.go
   [secrets]
   backend = "auto"          # auto | keyring | insecure-file (UNSICHER, nur Testserver)
   [imap]                    # Watchdog (ADR-007, Nachtrag 16.10.2026); Dauer als Text
-  command_timeout = "30s"       # so lange darf der Server während eines Kommandos schweigen (ab 1s)
+  command_timeout = "30s"       # so lange darf die Verbindung während eines Kommandos ruhen, weder gelesen noch geschrieben (ab 1s); seit 0.3.0-rc11 gilt nach dem Literal eines APPEND bis zur Antwort max(command_timeout, 30s + 10s je volle MiB), für große Entwürfe also nicht mehr hochsetzen (ADR-007 Nachtrag 2)
   command_max_duration = "10m"  # Obergrenze je Kommando (nicht kleiner als command_timeout)
   max_message_bytes = 268435456 # größte Rohmail in Bytes (Standard und Höchstwert 256 MiB, Mindestwert 1 MiB = 1048576, seit S2.0); größere (laut Server) fordert der Sync nicht an: einmal Fehler dieser Nachricht, danach gemerkt bis zum nächsten `sync --full`; der Rest läuft weiter. Seit T1a gilt dasselbe für einen **Kopf über 1 MiB** (fest, nicht einstellbar; Problemtext `header larger than the limit`); Köpfe eines Abrufs zusammen höchstens 16 MiB, der Rest kommt mit dem nächsten Abruf; seit T1c (A5.3) nennt der Bericht sie in einer eigenen Zeile `N skipped (larger than <Grenze> bytes, [imap] max_message_bytes); not fetched, counted as errors; raise the limit and run sync --full to fetch them` (mit `--json` `skipped_too_large` und `max_message_bytes`), und `account add` gibt einen Hinweis mit Beispiel (10 MiB) aus
   [audit]
