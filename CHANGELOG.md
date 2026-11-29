@@ -4,6 +4,12 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); Versionier
 
 ## [Unreleased]
 
+### 0.3.0-rc11 (Build, kein Tag) – Auftrag A13 „Vorlagedatum, Fotos, Verlauf im Papierkorb, Watchdog beim Schreiben“
+
+Auftrag A13 (29.11.2026, Zweig `claude/upbeat-meitner-5wlfv6`, Basis `main` `7e96211`). In Arbeit.
+
+**Vermerk (Teil 0 (a)):** Abnahme D18 am 29.11.2026 auf dem Büro-PC mit Build 0.3.0-rc10 (an `86add27`): Lesetest wie erwartet; Teil A 36 OK, 0 FAIL, 0 WARN, 0 SKIP; Teil B 24 OK, 1 FAIL, 0 WARN, 0 SKIP: B.2b, der große Entwurf (Anhang 11 MB, Nachricht etwa 15,6 MB) wurde nie abgelegt, weil der Watchdog den APPEND nach 30 s Schweigen abbrach (Befund B8, Teil 4; schon vor A12 so); B.2 mit `[imap] command_timeout = "3m"` wiederholt: 17 OK, 0 FAIL, 0 WARN, 0 SKIP (Ablage nach etwa 1:45 min, nie `taken_over`). 0.3.0-rc10 ist seit dem 29.11.2026 08:03 im Dauerbetrieb (Nachbesserung 1 von A12). `main` per Fast-Forward auf `7e96211` (PR #19, 29.11.2026 10:06 MEZ); Tag `v0.3.0-rc10` (annotiert, an `86add27`) und GitHub-Release seit dem 29.11.2026 10:08 (gegengeprüft mit `git ls-remote` und `git ls-remote --tags`, 29.11.2026). Das Protokoll liegt nicht im Repository.
+
 ### 0.3.0-rc10 (Build, kein Tag) – Auftrag A12 „Alltag 6: Übernahme im Mailprogramm auch unter neuer Message-ID, Restfunde A11, PDF-Programm“
 
 Auftrag A12 (25.11.2026, Zweig `claude/friendly-feynman-ci7nzv`, Basis `main` `41f1246`). Kein Schema-Upgrade (Schema 22), keine Migration; neue Vermerke nur in `meta` (`draft_edited/…`), neue Gründe und Parameter im Audit. Keine neue Ausnahme zu ADR-009/E2/E3: Teil 1 sperrt mehr, nicht weniger. Neuer Abschnitt `[extract]` in der Konfiguration (0.3.0-rc9 und älter starten mit ihm nicht; vor einem Rücktausch entfernen, [betrieb.md](docs/betrieb.md) 1.7d). Entschiedene Fragen 89 bis 93 (Einspruch bis zum Merge). Haltepunkt: Gegenprüfung, danach Abnahme D18 nach Entscheid des Betreibers. Prüfläufe: `make check` vor jedem Commit grün (41 Pakete, guard, pii-check), `make cross` grün, `make race` grün (41 Pakete); `make integration` gelaufen (Docker, Dovecot, Stalwart, GreenMail): 12 Tests grün, dazu `TestIntegrationAuthelia` nach `make testauth-up` grün. Build **0.3.0-rc10** an `6cf2511` (zwei frische Klone ohne Tags bytegleich; Windows `30a270003f4fbcb122bbb389d7980aefb04377aa5b863ad92ccc6954de18e063`, Linux `c06c2bd3…9463`, darwin `55081c43…b217`; Modulversion `v0.0.0-20261125061036-6cf2511c436e`, go1.27.3). Der Build stammt aus `6cf2511`, nicht aus dem letzten Commit; danach nur dieser Vermerk.
