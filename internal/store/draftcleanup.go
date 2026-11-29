@@ -132,7 +132,10 @@ func parseCleanupKey(key string) (RemoteCopy, bool) {
 	}
 	mb, err1 := strconv.ParseInt(parts[0], 10, 64)
 	uv, err2 := strconv.ParseUint(parts[1], 10, 32)
-	uid, err3 := strconv.ParseInt(parts[2], 10, 64)
+	// UID mit 32 Bit lesen: CodeQL erkennt die Grenze so (die Prüfung über
+	// ValidUID allein sah es nicht).
+	uid32, err3 := strconv.ParseUint(parts[2], 10, 32)
+	uid := int64(uid32)
 	// Nachbesserung 1 zu A12 (CodeQL): eine UID außerhalb 1…MaxUint32 ist
 	// kein gültiger Eintrag (wie ein fehlender; die Aufrufer wandeln sie in
 	// uint32).
