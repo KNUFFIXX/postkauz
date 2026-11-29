@@ -53,6 +53,7 @@ func a13Store(t *testing.T) (*store.SQLite, int64) {
 // A13 Teil 3 (a), (b): doctor zählt je Konto die Vermerke zurückgeholter
 // Kopien (mit den Entwurf-IDs) und nennt Konten ohne gespeicherte Probe;
 // beides sind Hinweise ohne Wirkung auf den Exit-Code.
+// A13 Teil 1 (e): dazu drafts_held und drafts_hold_overdue.
 func TestA13DoctorRestoredAndProbe(t *testing.T) {
 	setupEnv(t)
 	addTestAccount(t, "demo")
@@ -73,10 +74,20 @@ func TestA13DoctorRestoredAndProbe(t *testing.T) {
 	if err := st.ExecForTest(`UPDATE accounts SET capabilities = '{}' WHERE id = ?`, acc); err != nil {
 		t.Fatal(err)
 	}
+	// A13 Teil 1 (e): ein gehaltener und ein seit über einer Stunde
+	// fälliger Entwurf (nie abgelegt).
+	if err := st.ExecForTest(`INSERT INTO drafts(id, account_id, kind, message_id_header, status, created_at, updated_at, remote_previous)
+		VALUES (78, ?, 'new', 'pk.h1@example.org', 'draft', 1, 1, '[]'), (79, ?, 'new', 'pk.h2@example.org', 'draft', 1, 1, '[]')`, acc, acc); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ExecForTest(`INSERT INTO meta(key, value) VALUES ('draft_hold/78', '{"until":"2099-01-01T06:00:00Z","by":"cli","set_at":"2026-11-29T10:00:00Z"}'),
+		('draft_hold/79', '{"until":"2020-01-01T06:00:00Z","by":"cli","set_at":"2019-11-29T10:00:00Z"}')`); err != nil {
+		t.Fatal(err)
+	}
 	_ = st.Close()
 	rep = a13DoctorRun(t)
 	a = rep.Accounts[0]
-	if !slices.Equal(a.Restored, []int64{77}) || *a.Probed {
+	if !slices.Equal(a.Restored, []int64{77}) || *a.Probed || a.Held == nil || *a.Held != 1 || *a.Overdue != 1 {
 		t.Fatalf("account = %+v", a)
 	}
 	notes := strings.Join(rep.Notes, "\n")

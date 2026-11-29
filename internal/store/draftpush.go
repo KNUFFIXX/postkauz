@@ -41,8 +41,8 @@ const draftPushDue = draftPushPending + ` AND (push_note IS NULL OR push_note NO
 // dem Push im Spiegel prüft). retry: auch die mit push_rejected oder
 // push_failed vermerkten (mailsync.Options.RetryDrafts), sonst nur die
 // fälligen.
-func (s *SQLite) DraftPushCandidates(ctx context.Context, accountID int64, retry bool) (ids []int64, withCopy int, err error) {
-	items, err := s.DraftPushQueue(ctx, accountID, retry)
+func (s *SQLite) DraftPushCandidates(ctx context.Context, accountID int64, retry bool, now time.Time) (ids []int64, withCopy int, err error) {
+	items, err := s.DraftPushQueue(ctx, accountID, retry, now)
 	for _, it := range items {
 		ids = append(ids, it.ID)
 		if it.HadCopy {
@@ -68,11 +68,12 @@ type DraftPushItem struct {
 // DraftPushQueue liefert die Entwürfe eines Kontos, deren Kopie aussteht,
 // älteste zuerst, mit dem, was der Push für die Wartezeit nach einer
 // Änderung (Entscheid 43) und die Prüfung des Spiegels braucht. retry wie
-// bei DraftPushCandidates.
-func (s *SQLite) DraftPushQueue(ctx context.Context, accountID int64, retry bool) ([]DraftPushItem, error) {
-	cond := draftPushDue
+// bei DraftPushCandidates. now ist die Uhr des Pushs: Gehaltene Entwürfe
+// (Vorlagedatum nach now, A13 Teil 1 (b)) stehen nicht in der Warteschlange.
+func (s *SQLite) DraftPushQueue(ctx context.Context, accountID int64, retry bool, now time.Time) ([]DraftPushItem, error) {
+	cond := draftPushDueAt(now)
 	if retry {
-		cond = draftPushPending
+		cond = draftPushPendingAt(now)
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, remote_uid IS NOT NULL OR push_attempt IS NOT NULL,
 		pushed_content_hash IS NOT NULL AND pushed_content_hash != '', updated_at FROM drafts
@@ -101,7 +102,7 @@ func (s *SQLite) DraftPushQueue(ctx context.Context, accountID int64, retry bool
 // angelegt wurde.
 func (s *SQLite) EnsureDraftPushJob(ctx context.Context, accountID int64, now time.Time) (bool, error) {
 	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO jobs(type, payload, run_at, key_id)
-		SELECT ?, json_object('account_id', ?), ?, 'system' WHERE EXISTS (SELECT 1 FROM drafts WHERE account_id = ? AND `+draftPushPending+`)`,
+		SELECT ?, json_object('account_id', ?), ?, 'system' WHERE EXISTS (SELECT 1 FROM drafts WHERE account_id = ? AND `+draftPushPendingAt(now)+`)`,
 		JobDraftPush, accountID, now.UnixMilli(), accountID)
 	if err != nil {
 		return false, fmt.Errorf("store: ensure draft_push job: %w", err)
@@ -111,9 +112,10 @@ func (s *SQLite) EnsureDraftPushJob(ctx context.Context, accountID int64, now ti
 }
 
 // SetPushNotePending setzt den Hinweis des Pushs (push_note) an allen
-// Entwürfen eines Kontos, deren Kopie aussteht (z. B. no_drafts_mailbox).
-func (x *DraftTx) SetPushNotePending(accountID int64, note string) (int, error) {
-	res, err := x.tx.ExecContext(x.ctx, `UPDATE drafts SET push_note = ? WHERE account_id = ? AND `+draftPushPending+`
+// Entwürfen eines Kontos, deren Kopie aussteht (z. B. no_drafts_mailbox);
+// gehaltene (Vorlagedatum nach now) nicht.
+func (x *DraftTx) SetPushNotePending(accountID int64, note string, now time.Time) (int, error) {
+	res, err := x.tx.ExecContext(x.ctx, `UPDATE drafts SET push_note = ? WHERE account_id = ? AND `+draftPushPendingAt(now)+`
 		AND (push_note IS NULL OR push_note != 'approval_stale')`, nullStr(note), accountID)
 	if err != nil {
 		return 0, err

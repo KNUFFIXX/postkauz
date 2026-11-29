@@ -80,6 +80,10 @@ func (s *Service) Discard(ctx context.Context, r DiscardRequest) (DiscardResult,
 			if updatedBy(d) != r.KeyID {
 				return denied(ReasonChangedByOther, "draft %d was changed last by someone else; only the human closes it", d.ID)
 			}
+			if humanHold(d) {
+				// A13 Teil 1 (a), W-B: vom Menschen gehalten.
+				return humanHoldDenied(d)
+			}
 		}
 		// A10: geplant hat Vorrang (wie bei supersede).
 		if !Status(d.Status).Closed() {

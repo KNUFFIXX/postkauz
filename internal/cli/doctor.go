@@ -190,6 +190,12 @@ type DoctorAccount struct {
 	// Ergebnis der Probe (account test oder Sync); ohne gilt als Gmail, was
 	// einen Ordner der Rolle all unter [Gmail]/ hat.
 	CapabilitiesProbed bool `json:"capabilities_probed"`
+	// DraftsHeld, DraftsHoldOverdue (A13 Teil 1 (e)): gehaltene Entwürfe
+	// (Vorlagedatum in der Zukunft) und solche, deren Datum seit mehr als
+	// einer Stunde verstrichen ist, ohne dass sie abgelegt sind (Entwürfe
+	// mit push_hold zählen dort nicht).
+	DraftsHeld        int `json:"drafts_held"`
+	DraftsHoldOverdue int `json:"drafts_hold_overdue"`
 }
 
 // DoctorTokenRefresh ist der letzte Refresh-Versuch eines OAuth2-Kontos:
@@ -499,6 +505,16 @@ func doctorA13Counts(ctx context.Context, db *store.SQLite, acc store.AccountRef
 		da.DraftCopiesRestored = ids
 		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: earlier copies of drafts %s came back from the trash in the mail client; "+
 			"PostKauz leaves them; remove them in the mail client or with: %s draft cleanup <draft-id>", acc.Name, joinIDs(ids), brand.Name))
+	}
+	held, late, err := db.HoldCounts(ctx, acc.ID, time.Now(), drafts.HoldOverdue)
+	if err != nil {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: held drafts: %v", acc.Name, err))
+	} else {
+		da.DraftsHeld, da.DraftsHoldOverdue = held, late
+		if late > 0 {
+			rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: %d held drafts are due for more than an hour and not in the Drafts "+
+				"folder yet; is sync --watch running? (see draft list)", acc.Name, late))
+		}
 	}
 	gmail, probed, err := db.AccountGmail(ctx, acc.ID)
 	if err != nil {

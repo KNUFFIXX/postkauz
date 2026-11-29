@@ -91,11 +91,15 @@ type Draft struct {
 	// Keine Spalte: Vermerk in meta draft_edited/<id>, gepflegt von
 	// UpdateDraft (gesetzt nur bei taken_over und offen, sonst gelöscht).
 	EditedMessageID int64
-	ApprovalID      int64
-	SentMessageID   int64
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	ClosedAt        time.Time // Nullzeit = offen
+	// Hold (A13 Teil 1): Vorlagedatum; keine Spalte, Vermerk in meta
+	// draft_hold/<id> (drafthold.go), gepflegt von UpdateDraft (gilt nur
+	// nach HoldValid, sonst gelöscht). nil = keins.
+	Hold          *DraftHold
+	ApprovalID    int64
+	SentMessageID int64
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ClosedAt      time.Time // Nullzeit = offen
 	// ContentChangedAt: letzte Änderung des Inhalts (Anlegen, drafts.update;
 	// Migration 0015, Gegenprüfung S2.6–S2.8, W1). Ablauf, Lesen, Vorlage,
 	// Freigabe und Push ändern sie nicht; das Zeitfenster des
@@ -241,11 +245,12 @@ const draftCols = `id, account_id, COALESCE(identity_id, 0), kind, COALESCE(in_r
 	COALESCE(closed_at, 0), compose_options, COALESCE(pushed_date, ''), COALESCE(remote_uidvalidity, 0), remote_previous,
 	COALESCE(push_note, ''), COALESCE(pushed_message_hash, ''), COALESCE(push_attempt, ''), content_changed_at,
 	COALESCE(fallback_checked_at, 0), COALESCE(updated_by, ''), COALESCE(push_hold, ''),
-	COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'draft_edited/' || drafts.id), 0)`
+	COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'draft_edited/' || drafts.id), 0),
+	COALESCE((SELECT value FROM meta WHERE key = 'draft_hold/' || drafts.id), '')`
 
 func scanDraft(sc interface{ Scan(...any) error }) (Draft, error) {
 	var d Draft
-	var to, cc, bcc, atts, prev, attempt string
+	var to, cc, bcc, atts, prev, attempt, hold string
 	var created, updated, closed, uv, contentChanged, fallbackChecked int64
 	if err := sc.Scan(&d.ID, &d.AccountID, &d.IdentityID, &d.Kind, &d.InReplyToMsg, &d.MessageIDHeader,
 		&d.FromName, &d.FromEmail, &to, &cc, &bcc, &d.Subject, &d.BodyMarkdown, &d.BodyText,
@@ -253,9 +258,10 @@ func scanDraft(sc interface{ Scan(...any) error }) (Draft, error) {
 		&d.RemoteMailboxID, &d.RemoteUID, &d.RemoteState, &d.PushedContentHash,
 		&d.CreatedBy, &d.ApprovalID, &d.SentMessageID, &created, &updated, &closed, &d.ComposeOptions,
 		&d.PushedDate, &uv, &prev, &d.PushNote, &d.PushedMessageHash, &attempt, &contentChanged, &fallbackChecked, &d.UpdatedBy, &d.PushHold,
-		&d.EditedMessageID); err != nil {
+		&d.EditedMessageID, &hold); err != nil {
 		return d, err
 	}
+	d.Hold = parseHold(hold)
 	if attempt != "" {
 		d.PushAttempt = new(PushAttempt)
 		if err := json.Unmarshal([]byte(attempt), d.PushAttempt); err != nil {
@@ -407,6 +413,10 @@ func (x *DraftTx) UpdateDraft(d Draft) error {
 		}
 	} else if _, err := x.tx.ExecContext(x.ctx, `DELETE FROM meta WHERE key = ?`, editedKey(d.ID)); err != nil {
 		return fmt.Errorf("store: edited note of draft %d: %w", d.ID, err)
+	}
+	// A13 Teil 1 (b): Vorlagedatum, nur solange es gilt (HoldValid).
+	if err := x.writeHold(d); err != nil {
+		return fmt.Errorf("store: hold note of draft %d: %w", d.ID, err)
 	}
 	if closed {
 		// A10 Teil 2: Der Vermerk zum geplanten Senden endet in derselben

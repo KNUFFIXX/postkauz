@@ -178,6 +178,15 @@ type noteInfo struct {
 	// Kopie nach der nächsten Ablage nicht auf (drafts.CleanupAfterStore
 	// falsch); remote_note im Stand pending sagt dann den Satz von kept.
 	noCleanup bool
+	// now: Uhr für das Vorlagedatum (A13 Teil 1); Nullzeit = time.Now.
+	now time.Time
+}
+
+func (in noteInfo) clock() time.Time {
+	if in.now.IsZero() {
+		return time.Now()
+	}
+	return in.now
 }
 
 // remoteNoteInfo ist remote_note mit allen Angaben aus noteInfo.
@@ -197,6 +206,9 @@ func remoteNoteInfo(d store.Draft, in noteInfo) string {
 	case drafts.RemotePending:
 		if d.PushHold != "" {
 			return pushHoldNote(d.PushHold)
+		}
+		if drafts.Held(d, in.clock()) {
+			return HeldNote(d.Hold.Until)
 		}
 		if n := drafts.AttemptFailureNote(d.PushAttempt); n != "" {
 			// A13 Teil 4 (c): Der letzte APPEND endete mit einem
@@ -364,6 +376,9 @@ func (o *draftOps) noteFor(ctx context.Context, d store.Draft) (string, []int64,
 		}
 	}
 	in := noteInfo{earlier: earlier, keep: keep, prev: prev}
+	if o.svc != nil {
+		in.now = o.svc.Clock()
+	}
 	if !keep && o.svc != nil && d.RemoteState == drafts.RemotePending && d.PushedContentHash != "" && !drafts.Status(d.Status).Closed() {
 		ok, err := o.svc.CleanupAfterStore(ctx, d)
 		if err != nil {
@@ -461,6 +476,9 @@ type DraftsCreateInput struct {
 	// Eingabefehler (Nachbesserung A04, K1: dort wird nie abgeleitet, ein
 	// stilles Ignorieren verdeckte einen Irrtum des Aufrufers).
 	DeriveRecipients *bool `json:"derive_recipients,omitempty"`
+	// HoldUntil (A13 Teil 1): Vorlagedatum (RFC 3339 oder JJJJ-MM-TT =
+	// 06:00 Ortszeit); "" = keins.
+	HoldUntil *string `json:"hold_until,omitempty"`
 }
 
 // DraftsUpdateInput ist die Eingabe von drafts.update. Ein fehlendes Feld
@@ -478,6 +496,43 @@ type DraftsUpdateInput struct {
 	Attachments  *[]DraftAttachmentInput `json:"attachments,omitempty"`
 	Quote        *bool                   `json:"quote,omitempty"`
 	Signature    *bool                   `json:"signature,omitempty"`
+	// HoldUntil (A13 Teil 1): setzt, ändert ("…") oder hebt ("") das
+	// Vorlagedatum auf; nur an einem nie abgelegten Entwurf.
+	HoldUntil *string `json:"hold_until,omitempty"`
+}
+
+// holdUntilSchema beschreibt hold_until in drafts.create/drafts.update.
+const holdUntilSchema = `{"type": "string", "maxLength": 40, "description": "hold date: RFC 3339 or YYYY-MM-DD (06:00 local time); the draft stays in PostKauz only and is put into the Drafts folder at that time (nothing is sent); only for a draft that was never put into the Drafts folder; not in the past, at most 366 days ahead; \"\" lifts the hold"}`
+
+// parseHoldUntil liest hold_until (A13 Teil 1 (a)): nil = nicht genannt;
+// "" = aufheben; RFC 3339 oder JJJJ-MM-TT (= HoldDateHour Uhr in der
+// Zeitzone dieses Prozesses). Vergangenheit (Toleranz 60 s) oder mehr als
+// 366 Tage voraus: Eingabefehler.
+func parseHoldUntil(v *string, now time.Time) (*drafts.HoldChange, error) {
+	if v == nil {
+		return nil, nil
+	}
+	s := strings.TrimSpace(*v)
+	if s == "" {
+		return &drafts.HoldChange{Lift: true}, nil
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		d, derr := time.ParseInLocation("2006-01-02", s, time.Local)
+		if derr != nil {
+			return nil, inputErr("hold_until: give RFC 3339 (2026-12-15T09:00:00+01:00) or a date (2026-12-15)")
+		}
+		t = d.Add(drafts.HoldDateHour * time.Hour)
+	}
+	if msg := drafts.ValidateHold(t, now); msg != "" {
+		return nil, inputErr("%s", msg)
+	}
+	return &drafts.HoldChange{Until: t.UTC().Truncate(time.Second)}, nil
+}
+
+// HeldNote ist remote_note eines gehaltenen Entwurfs (A13 Teil 1 (e)).
+func HeldNote(until time.Time) string {
+	return "held until " + until.UTC().Format(time.RFC3339) + "; not in the Drafts folder yet; PostKauz puts it there at that time (nothing is sent)"
 }
 
 // draftIDInput ist die Eingabe der Operationen mit nur einem Entwurf.
@@ -541,14 +596,18 @@ type DraftsWriteOutput struct {
 	Warnings         []string                `json:"warnings"`
 	// ThreadInTrash (A13 Teil 3 (a)): Original oder Verlauf liegen im
 	// Papierkorb (nur Gmail-Konten); warnings sagt, was daraus folgt.
-	ThreadInTrash      *ThreadInTrash `json:"thread_in_trash,omitempty"`
-	Notes              []string       `json:"notes"`
-	Remote             string         `json:"remote"`
-	RemoteNote         string         `json:"remote_note,omitempty"`
-	PushJobID          int64          `json:"push_job_id,omitempty"`
-	ApprovalSuperseded int64          `json:"approval_superseded,omitempty"`
-	PreviewHash        string         `json:"preview_hash"`
-	DryRun             bool           `json:"dry_run"`
+	ThreadInTrash *ThreadInTrash `json:"thread_in_trash,omitempty"`
+	Notes         []string       `json:"notes"`
+	Remote        string         `json:"remote"`
+	RemoteNote    string         `json:"remote_note,omitempty"`
+	// HoldUntil, HoldBy (A13 Teil 1 (e)): Vorlagedatum (remote: held) und
+	// wer es gesetzt hat (cli | key:<name>).
+	HoldUntil          string `json:"hold_until,omitempty"`
+	HoldBy             string `json:"hold_by,omitempty"`
+	PushJobID          int64  `json:"push_job_id,omitempty"`
+	ApprovalSuperseded int64  `json:"approval_superseded,omitempty"`
+	PreviewHash        string `json:"preview_hash"`
+	DryRun             bool   `json:"dry_run"`
 }
 
 // OriginUnknown: Anhang eines Entwurfs ohne gespeicherte Herkunft (vor A08).
@@ -586,8 +645,10 @@ const draftsWriteOutputSchema = `{
     "warnings": {"type": "array", "items": {"type": "string"}},
     "thread_in_trash": ` + threadInTrashSchema + `,
     "notes": {"type": "array", "items": {"type": "string"}},
-    "remote": {"type": "string", "enum": ["pending", "pushed", "taken_over", "missing", "scheduled"]},
+    "remote": {"type": "string", "enum": ["pending", "pushed", "taken_over", "missing", "scheduled", "held"]},
     "remote_note": {"type": "string"}, "push_job_id": {"type": "integer"},
+    "hold_until": {"type": "string", "format": "date-time", "description": "held: put into the Drafts folder at this time (nothing is sent)"},
+    "hold_by": {"type": "string", "description": "who set the hold date (cli = the human, key:<name>)"},
     "approval_superseded": {"type": "integer"}, "preview_hash": {"type": "string"},
     "dry_run": {"type": "boolean"}
   },
@@ -1104,6 +1165,9 @@ func (o *draftOps) writeOutput(ctx context.Context, acc string, res drafts.Resul
 	if out.RemoteNote, _, err = o.noteFor(ctx, d); err != nil {
 		return DraftsWriteOutput{}, err
 	}
+	if drafts.Held(d, o.svc.Clock()) {
+		out.Remote, out.HoldUntil, out.HoldBy = drafts.RemoteHeld, rfc3339(d.Hold.Until), d.Hold.By
+	}
 	if res.From != "" {
 		out.PreviousStatus = string(res.From)
 	}
@@ -1267,7 +1331,8 @@ func DraftsCreate(d Deps) Operation {
     "quote": {"type": "boolean", "description": "quote the original (reply, reply_all; default true)"},
     "signature": {"type": "boolean", "description": "append the signature of the identity (default true)"},
     "include_attachments": {"type": "boolean", "description": "forward: include the attachments of the original (default true)"},
-    "derive_recipients": {"type": "boolean", "description": "reply, reply_all: add the given to/cc/bcc to the recipients taken from the original (default true); false = only the given to/cc/bcc, none is allowed (the draft stays in the thread; a human adds the recipient later); false with kind new or forward is invalid input"}
+    "derive_recipients": {"type": "boolean", "description": "reply, reply_all: add the given to/cc/bcc to the recipients taken from the original (default true); false = only the given to/cc/bcc, none is allowed (the draft stays in the thread; a human adds the recipient later); false with kind new or forward is invalid input"},
+    "hold_until": ` + holdUntilSchema + `
   },
   "required": ["kind"],
   "additionalProperties": false
@@ -1295,6 +1360,10 @@ func DraftsCreate(d Deps) Operation {
 				return nil, inputErr("give either body_markdown or body_html")
 			case in.DeriveRecipients != nil && !*in.DeriveRecipients && kind != compose.KindReply && kind != compose.KindReplyAll:
 				return nil, inputErr("derive_recipients: false is allowed only with kind reply or reply_all")
+			}
+			hold, err := parseHoldUntil(in.HoldUntil, o.svc.Clock())
+			if err != nil {
+				return nil, err
 			}
 
 			// Konto: das der Ausgangsnachricht, sonst das genannte bzw. einzige.
@@ -1375,6 +1444,9 @@ func DraftsCreate(d Deps) Operation {
 			opts.Derived = &derived
 			nd := drafts.NewDraft{AccountID: acc.ID, IdentityID: ident.ID, Kind: drafts.Kind(kind), InReplyToMsg: origID,
 				Content: content(msg, in.BodyMarkdown, in.BodyHTML, opts), CreatedBy: call.Key.ID}
+			if hold != nil && !hold.Lift {
+				nd.HoldUntil = hold.Until
+			}
 			res, err := o.as(call, "drafts.create", policy.ScopeMailDraft).Create(ctx, nd)
 			if err != nil {
 				return nil, draftErr(err)
@@ -1417,7 +1489,8 @@ func DraftsUpdate(d Deps) Operation {
     "body_html": {"type": "string", "description": "replaces the text (and a former body_markdown); at most 200000 characters (longer: denied too_large)"},
     "attachments": ` + draftAttachmentInputSchema + `,
     "quote": {"type": "boolean"},
-    "signature": {"type": "boolean"}
+    "signature": {"type": "boolean"},
+    "hold_until": ` + holdUntilSchema + `
   },
   "required": ["draft_id"],
   "additionalProperties": false
@@ -1431,6 +1504,9 @@ func DraftsUpdate(d Deps) Operation {
 			}
 			if in.BodyMarkdown != nil && in.BodyHTML != nil {
 				return nil, inputErr("give either body_markdown or body_html")
+			}
+			if _, err := parseHoldUntil(in.HoldUntil, o.svc.Clock()); err != nil {
+				return nil, err
 			}
 			// Lesen, zusammenführen und bauen geschieht außerhalb der
 			// Schreibtransaktion; der Dienst schreibt nur, wenn der Entwurf
@@ -1465,6 +1541,15 @@ func (o *draftOps) updateOnce(ctx context.Context, call Call, in DraftsUpdateInp
 	}
 	if st := drafts.Status(cur.Status); st.Closed() {
 		_, err := drafts.Next(st, drafts.EvUpdate)
+		return nil, draftErr(err)
+	}
+	hold, err := parseHoldUntil(in.HoldUntil, o.svc.Clock())
+	if err != nil {
+		return nil, err
+	}
+	// A13 Teil 1 (a): zuerst die Bedingungen des Haltens (und das Halten
+	// des Menschen gegen Agenten), vor geplant und draft_taken_over.
+	if err := o.svc.CheckUpdate(ctx, cur.ID, !call.Key.IsHuman(), call.Key.ID, hold); err != nil {
 		return nil, draftErr(err)
 	}
 	// A10 Teil 2: geplant hat Vorrang vor draft_taken_over.
@@ -1558,11 +1643,12 @@ func (o *draftOps) updateOnce(ctx context.Context, call Call, in DraftsUpdateInp
 	if testHookBeforeUpdateWrite != nil {
 		testHookBeforeUpdateWrite()
 	}
-	res, err := o.as(call, "drafts.update", policy.ScopeMailDraft).Update(ctx, cur.ID, content(msg, md, html, opts), drafts.Fingerprint(cur))
+	res, err := o.as(call, "drafts.update", policy.ScopeMailDraft).UpdateHold(ctx, cur.ID, content(msg, md, html, opts),
+		drafts.Fingerprint(cur), hold)
 	if err != nil {
 		return nil, draftErr(err)
 	}
-	if !res.Changed {
+	if !res.Changed && !res.HoldChanged {
 		notes = addNote(notes, "nothing changed")
 	}
 	return o.writeOutput(ctx, acc.Name, res, notes, call.DryRun)
@@ -1620,6 +1706,9 @@ type DraftDetail struct {
 	// und lokale ID der geplanten Nachricht. Nicht gesendet.
 	ScheduledFor       string `json:"scheduled_for,omitempty"`
 	ScheduledMessageID int64  `json:"scheduled_message_id,omitempty"`
+	// HoldUntil, HoldBy: remote held (A13 Teil 1 (e)).
+	HoldUntil string `json:"hold_until,omitempty"`
+	HoldBy    string `json:"hold_by,omitempty"`
 	// EditedMessageID: remote taken_over, weil der Mensch den Entwurf im
 	// Mailprogramm als neue Nachricht weiterbearbeitet hat (A12 Teil 1
 	// (c)): lokale ID dieser Fassung (Vermerk draft_edited/<id>).
@@ -1738,9 +1827,11 @@ func DraftsGet(d Deps) Operation {
     "approval_id": {"type": "integer"},
     "approval_status": {"type": "string", "enum": ["pending", "approved", "rejected", "superseded", "expired"]},
     "approval_expires_at": {"type": "string", "format": "date-time"},
-    "remote": {"type": "string", "enum": ["pending", "pushed", "taken_over", "missing", "scheduled"]},
+    "remote": {"type": "string", "enum": ["pending", "pushed", "taken_over", "missing", "scheduled", "held"]},
     "remote_note": {"type": "string"}, "remote_mailbox_id": {"type": "integer"}, "remote_uid": {"type": "integer"},
     "scheduled_for": {"type": "string", "format": "date-time", "description": "remote scheduled: the send time the mail client scheduled; the message is not sent yet"},
+    "hold_until": {"type": "string", "format": "date-time", "description": "remote held: PostKauz puts the draft into the Drafts folder at this time (nothing is sent)"},
+    "hold_by": {"type": "string", "description": "who set the hold date (cli = the human, key:<name>)"},
     "scheduled_message_id": {"type": "integer", "description": "remote scheduled: local id of the scheduled message"},
     "edited_message_id": {"type": "integer", "description": "remote taken_over: the human changed the draft in the mail client and it was saved as a new message; local id of that message"},
     "remote_previous_uids": {"type": "array", "items": {"type": "integer"}, "description": "uids of earlier copies that are still in the Drafts folder according to the mirror"},
@@ -1885,6 +1976,9 @@ func DraftsGet(d Deps) Operation {
 				// Vermerk; remote_state bleibt gespeichert, meist missing).
 				out.Remote, out.RemoteNote = drafts.RemoteScheduled, ScheduledNote(sc.At)
 				out.ScheduledFor, out.ScheduledMessageID = rfc3339(sc.At), sc.MessageID
+			} else if drafts.Held(dr, o.svc.Clock()) {
+				// A13 Teil 1 (e): gehalten (abgeleitet aus dem Vermerk).
+				out.Remote, out.HoldUntil, out.HoldBy = drafts.RemoteHeld, rfc3339(dr.Hold.Until), dr.Hold.By
 			} else if !drafts.Status(dr.Status).Closed() && dr.RemoteState == drafts.RemoteMissing {
 				// Nachtrag 1 zu A07: seit wann die Kopie fehlt (Auffangregel
 				// „Kopie weg“; Abnahme D13 prüft damit die Erwartung).
@@ -2340,9 +2434,11 @@ type DraftSummary struct {
 	Remote      string `json:"remote"`
 	// ScheduledFor: remote scheduled (A10 Teil 2), der Termin.
 	ScheduledFor string `json:"scheduled_for,omitempty"`
-	ApprovalID   int64  `json:"approval_id,omitempty"`
-	HookResult   string `json:"hook_result,omitempty"`
-	UpdatedAt    string `json:"updated_at"`
+	// HoldUntil: remote held (A13 Teil 1 (e)), das Vorlagedatum.
+	HoldUntil  string `json:"hold_until,omitempty"`
+	ApprovalID int64  `json:"approval_id,omitempty"`
+	HookResult string `json:"hook_result,omitempty"`
+	UpdatedAt  string `json:"updated_at"`
 	// OlderCopies: ältere Kopien im Entwürfe-Ordner (Entscheid 43, S2.7).
 	OlderCopies int `json:"older_copies,omitempty"`
 	// DerivedFromEmail: Betreff (oder anderes) aus der Ausgangsnachricht (W3).
@@ -2391,8 +2487,9 @@ func DraftsList(d Deps) Operation {
       "kind": {"type": "string", "enum": ["new", "reply", "reply_all", "forward"]},
       "status": {"type": "string", "enum": ` + draftStatusEnum + `}, "subject": {"type": "string"},
       "recipients": {"type": "integer"}, "attachments": {"type": "integer"},
-      "remote": {"type": "string", "enum": ["pending", "pushed", "taken_over", "missing", "scheduled"]},
+      "remote": {"type": "string", "enum": ["pending", "pushed", "taken_over", "missing", "scheduled", "held"]},
       "scheduled_for": {"type": "string", "format": "date-time", "description": "remote scheduled: scheduled in the mail client for this time, not sent yet"},
+      "hold_until": {"type": "string", "format": "date-time", "description": "remote held: put into the Drafts folder at this time (nothing is sent)"},
       "approval_id": {"type": "integer"}, "hook_result": {"type": "string", "enum": ["pass", "fail", "timeout", "error"]},
       "updated_at": {"type": "string", "format": "date-time"}, "older_copies": {"type": "integer"},
       "derived_from_email": ` + derivedEnvelopeSchema + `},
@@ -2446,6 +2543,8 @@ func DraftsList(d Deps) Operation {
 					OlderCopies: len(older), DerivedFromEmail: derivedEnvelope(dr)}
 				if sc, ok := vm[dr.ID]; drafts.ScheduledActive(sc, ok) {
 					sum.Remote, sum.ScheduledFor = drafts.RemoteScheduled, rfc3339(sc.At)
+				} else if drafts.Held(dr, o.svc.Clock()) {
+					sum.Remote, sum.HoldUntil = drafts.RemoteHeld, rfc3339(dr.Hold.Until)
 				}
 				out.Drafts = append(out.Drafts, sum)
 			}

@@ -342,7 +342,18 @@ func (s *Service) detectSent(ctx context.Context, accountID int64, keepMark bool
 		rest = append(rest, d)
 	}
 	before := len(rep.SentDraftIDs)
-	if err := s.detectFallback(ctx, accountID, rest, claimed, copies, keepMark, ext, rep); err != nil {
+	// A13 Teil 1 (d): Gehaltene Entwürfe prüft der Rückfall nicht (er
+	// stellt keine Bedingung an die Kopie und könnte einen gehaltenen
+	// Entwurf über eine ähnliche, selbst gesendete Mail unsichtbar
+	// schließen). Die übrigen Wege verlangen eine abgelegte Kopie.
+	now := s.now()
+	fallback := make([]store.Draft, 0, len(rest))
+	for _, d := range rest {
+		if !Held(d, now) {
+			fallback = append(fallback, d)
+		}
+	}
+	if err := s.detectFallback(ctx, accountID, fallback, claimed, copies, keepMark, ext, rep); err != nil {
 		return err
 	}
 	closed := map[int64]bool{}

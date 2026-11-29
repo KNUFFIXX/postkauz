@@ -128,9 +128,19 @@ func (s *Service) Supersede(ctx context.Context, r SupersedeRequest) (SupersedeR
 			if updatedBy(old) != r.KeyID || updatedBy(nw) != r.KeyID {
 				return denied(ReasonChangedByOther, "both drafts must have been changed last with this key")
 			}
+			if humanHold(old) {
+				// A13 Teil 1 (a), W-B: der alte ist vom Menschen gehalten.
+				return humanHoldDenied(old)
+			}
 		}
 		if Status(nw.Status).Closed() {
 			return denied(ReasonSuccessorClosed, "draft %d is %s; the successor must be open", nw.ID, nw.Status)
+		}
+		if Held(nw, now) {
+			// A13 Teil 1 (d): Sonst käme die Kopie des alten in den
+			// Papierkorb, ohne dass eine gleichwertige Fassung im
+			// Entwürfe-Ordner liegt.
+			return denied(ReasonSuccessorHeld, "the new draft %d is held until %s; supersede after it is in the Drafts folder", nw.ID, heldText(nw))
 		}
 		if !nw.CreatedAt.After(old.CreatedAt) {
 			return denied(ReasonSuccessorNotNewer, "draft %d is not newer than draft %d", nw.ID, old.ID)

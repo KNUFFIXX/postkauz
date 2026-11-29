@@ -2,6 +2,7 @@ package drafts
 
 import (
 	"testing"
+	"time"
 
 	"github.com/KNUFFIXX/postkauz/internal/store"
 )
@@ -85,7 +86,7 @@ func TestPending(t *testing.T) {
 		{"sent_by_human", RemotePending, false}, {"abandoned", RemotePending, false},
 		{"draft", RemotePushed, false}, {"draft", RemoteTakenOver, false}, {"draft", RemoteMissing, false},
 	} {
-		if got := Pending(store.Draft{Status: c.status, RemoteState: c.remote}); got != c.want {
+		if got := Pending(store.Draft{Status: c.status, RemoteState: c.remote}, time.Now()); got != c.want {
 			t.Errorf("%s/%s: %v", c.status, c.remote, got)
 		}
 	}

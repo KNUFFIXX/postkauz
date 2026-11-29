@@ -81,7 +81,7 @@ func TestDraftPushQueries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ids, withCopy, err := s.DraftPushCandidates(ctx, acc, false)
+	ids, withCopy, err := s.DraftPushCandidates(ctx, acc, false, time.Now())
 	if err != nil || len(ids) != 2 || ids[0] != 1 || ids[1] != 2 || withCopy != 1 {
 		t.Fatalf("candidates = %v (%d with copy), %v", ids, withCopy, err)
 	}
@@ -115,7 +115,7 @@ func TestDraftPushQueries(t *testing.T) {
 	var n int
 	if err := s.DraftTx(ctx, func(x *DraftTx) error {
 		var err error
-		n, err = x.SetPushNotePending(acc, "no_drafts_mailbox")
+		n, err = x.SetPushNotePending(acc, "no_drafts_mailbox", time.Now())
 		return err
 	}); err != nil || n != 1 {
 		t.Fatalf("push note set on %d drafts, %v", n, err)
@@ -133,10 +133,10 @@ func TestDraftPushQueries(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE drafts SET push_note = NULL, push_attempt = '{"mailbox_id":1}' WHERE id = 1`); err != nil {
 		t.Fatal(err)
 	}
-	if ids, withCopy, err := s.DraftPushCandidates(ctx, acc, false); err != nil || len(ids) != 1 || ids[0] != 1 || withCopy != 1 {
+	if ids, withCopy, err := s.DraftPushCandidates(ctx, acc, false, time.Now()); err != nil || len(ids) != 1 || ids[0] != 1 || withCopy != 1 {
 		t.Fatalf("due candidates = %v (%d with copy), %v", ids, withCopy, err)
 	}
-	if ids, _, err := s.DraftPushCandidates(ctx, acc, true); err != nil || len(ids) != 2 {
+	if ids, _, err := s.DraftPushCandidates(ctx, acc, true, time.Now()); err != nil || len(ids) != 2 {
 		t.Fatalf("retry candidates = %v, %v", ids, err)
 	}
 	if _, err := s.db.Exec(`UPDATE drafts SET remote_state = 'pushed' WHERE id = 1`); err != nil {

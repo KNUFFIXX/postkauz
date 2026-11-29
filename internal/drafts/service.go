@@ -136,9 +136,10 @@ func (s *Service) record(x *store.DraftTx, now time.Time, d store.Draft, from, t
 }
 
 // enqueuePush reiht den Job draft_push ein, wenn die Serverkopie aussteht
-// (E1; ausgeführt ab S2.5).
+// (E1; ausgeführt ab S2.5). Gehaltene Entwürfe nicht (A13 Teil 1 (b); den
+// Job am Zeitpunkt reiht EnsureDraftPushJob ein).
 func (s *Service) enqueuePush(x *store.DraftTx, d store.Draft, now time.Time, res *Result) error {
-	if d.RemoteState != RemotePending {
+	if d.RemoteState != RemotePending || Held(d, now) {
 		return nil
 	}
 	origin := store.JobOrigin{KeyID: "system"}
@@ -175,6 +176,9 @@ type NewDraft struct {
 	Content
 	// CreatedBy: "cli" | "key:<name>" (wie audit_events.api_key_id).
 	CreatedBy string
+	// HoldUntil (A13 Teil 1): Vorlagedatum (Nullzeit = keins); der
+	// Aufrufer hat es geprüft (ValidateHold).
+	HoldUntil time.Time
 }
 
 // Result ist das Ergebnis eines Aufrufs: der Entwurf danach, der Übergang
@@ -191,6 +195,9 @@ type Result struct {
 	// PushJobID: der offene Job draft_push des Kontos, wenn die
 	// Serverkopie aussteht (E1; 0 = keiner eingereiht).
 	PushJobID int64
+	// HoldChanged (A13 Teil 1): Das Vorlagedatum wurde gesetzt, geändert
+	// oder aufgehoben (Inhalt unverändert, wenn Changed false).
+	HoldChanged bool
 }
 
 // NoteNoIdentity: Hinweis, wenn das Konto keine Identität hat (E9).
@@ -244,6 +251,14 @@ func (s *Service) Create(ctx context.Context, in NewDraft) (Result, error) {
 		d.PreviewHash = PreviewHash(HashOf(d))
 		if d.ID, err = x.InsertDraft(d); err != nil {
 			return err
+		}
+		if !in.HoldUntil.IsZero() {
+			// A13 Teil 1 (b): Vermerk draft_hold/<id>; kein Push-Job.
+			d.Hold = &store.DraftHold{Until: in.HoldUntil.UTC().Truncate(time.Second), By: in.CreatedBy, SetAt: now}
+			if err := x.UpdateDraft(d); err != nil {
+				return err
+			}
+			res.HoldChanged = true
 		}
 		res.Draft, res.From, res.To, res.Changed = d, "", StatusDraft, true
 		if err := s.enqueuePush(x, d, now, &res); err != nil {
@@ -317,12 +332,24 @@ func extrasKey(d store.Draft) string {
 // führt erneut zusammen, statt die fremde Änderung zu überschreiben
 // (Gegenprüfung S2.3, W4). Die Ablehnung hat den Grund draft_changed.
 func (s *Service) Update(ctx context.Context, id int64, c Content, expect string) (Result, error) {
+	return s.UpdateHold(ctx, id, c, expect, nil)
+}
+
+// UpdateHold ist Update mit einer Änderung des Vorlagedatums (A13 Teil 1;
+// hc nil = keine). Reihenfolge: zuerst die Bedingungen des Haltens
+// (holdChecks); jede Ablehnung lehnt den ganzen Aufruf ab, auch die
+// Änderung des Inhalts. Ändert sich nur das Halten, bleiben Inhalt,
+// updated_by, content_changed_at und updated_at, wie sie sind. Hat der
+// Mensch das Halten gesetzt, lehnt jede Änderung eines Agenten ab
+// (changed_by_other).
+func (s *Service) UpdateHold(ctx context.Context, id int64, c Content, expect string, hc *HoldChange) (Result, error) {
 	if err := Validate(c); err != nil {
 		return Result{}, err
 	}
 	now := s.now()
 	var res Result
 	var deny error // Übernahme erkannt: remote_state wird gespeichert, die Änderung abgelehnt
+	agent := s.who != nil && s.who.KeyID != "" && s.who.KeyID != HumanKeyID
 	err := s.tx(ctx, func(x *store.DraftTx) error {
 		d, err := s.draftDue(x, id, now)
 		if err != nil {
@@ -332,6 +359,28 @@ func (s *Service) Update(ctx context.Context, id int64, c Content, expect string
 		if from.Closed() {
 			_, err := Next(from, EvUpdate)
 			return err
+		}
+		if agent && humanHold(d) {
+			return humanHoldDenied(d)
+		}
+		if hc != nil && hc.Lift && !store.HoldValid(d) {
+			// Aufheben ohne Halten: ohne Wirkung, keine Ablehnung (ein
+			// veralteter Vermerk wird dabei gelöscht).
+			if d.Hold != nil {
+				if err := s.applyHold(x, &d, *hc, now, &res); err != nil {
+					return err
+				}
+			}
+			hc = nil
+		}
+		if hc != nil {
+			keyID := ""
+			if s.who != nil {
+				keyID = s.who.KeyID
+			}
+			if err := holdChecks(x, d, agent, keyID); err != nil {
+				return err
+			}
 		}
 		// A10 Teil 2: geplant hat Vorrang vor draft_taken_over (der Mensch
 		// hat den Versand geplant; ein neuer Push legte eine zweite Fassung
@@ -377,6 +426,12 @@ func (s *Service) Update(ctx context.Context, id int64, c Content, expect string
 		}
 		res.Draft, res.From, res.To = d, from, from
 		if sameContent(d, c) {
+			if hc != nil {
+				if err := s.applyHold(x, &d, *hc, now, &res); err != nil {
+					return err
+				}
+				res.Draft = d
+			}
 			return nil
 		}
 		t, err := Next(from, EvUpdate)
@@ -403,6 +458,14 @@ func (s *Service) Update(ctx context.Context, id int64, c Content, expect string
 		}
 		if err := x.UpdateDraft(d); err != nil {
 			return err
+		}
+		if hc != nil {
+			// A13 Teil 1 (a): Inhalt und Halten in einem Aufruf (die
+			// Bedingungen sind oben geprüft); eine Inhaltsänderung hebt
+			// das Halten nicht auf.
+			if err := s.applyHold(x, &d, *hc, now, &res); err != nil {
+				return err
+			}
 		}
 		res.Draft, res.To, res.Changed = d, t.To, true
 		if err := s.enqueuePush(x, d, now, &res); err != nil {
@@ -618,6 +681,12 @@ func (s *Service) decide(ctx context.Context, approvalID int64, ev Event, decide
 		if from.Closed() {
 			_, err := Next(from, ev)
 			return err
+		}
+		if ev == EvApprove && Held(d, now) {
+			// A13 Teil 1 (a): Halten nur vor der Freigabe; ready und
+			// gehalten zugleich entsteht nie.
+			return denied(ReasonDraftHeld, "draft %d is held until %s; lift the hold first (draft edit %d --hold-until off) "+
+				"or approve after it is in the Drafts folder", d.ID, heldText(d), d.ID)
 		}
 		switch a.Decision {
 		case DecisionPending:

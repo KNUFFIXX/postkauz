@@ -78,6 +78,11 @@ const dryRunSchema = `{"type": "boolean", "description": "true: check and previe
 // neverSends steht in jeder Beschreibung eines Entwurfs-Tools (A02 S2.8).
 const neverSends = "This server never sends: a human checks the draft and sends it from the mail client."
 
+// holdNote ergänzt mail_create_draft und mail_update_draft (A13 Teil 1 (e)).
+const holdNote = "hold_until (RFC 3339 or YYYY-MM-DD = 06:00 local time, at most 366 days ahead) keeps a draft that was " +
+	"never put into the Drafts folder in PostKauz only (remote=held) and puts it there at that time; nothing is sent; " +
+	"hold_until=\"\" lifts it."
+
 // photoNote ergänzt mail_search und mail_get_message (A13 Teil 2 (d)).
 const photoNote = "Photos from phone apps often come inline, not as an attachment (has_attachments false): use has:photo " +
 	"(search) or has_photos to find them."
@@ -166,7 +171,8 @@ var tools = []toolBinding{
 			"of the mailbox by the next sync of the user (result remote=pending; a running sync --watch within about 10 s). " +
 			"The result shows your own text with source=draft and the quoted or forwarded original separately in original " +
 			"(untrusted); fields taken from the original (derived subject, recipients, attachment names) are listed in " +
-			"derived_from_email. dry_run=true returns the preview without saving. " + neverSends},
+			"derived_from_email. " + holdNote + " A warning and thread_in_trash say when the original or its conversation is in " +
+			"the trash. dry_run=true returns the preview without saving. " + neverSends},
 	{tool: "mail_update_draft", op: "drafts.update", title: "Change a draft", mail: true, dryRun: true, destructive: true,
 		desc: "Change a draft by draft_id: every field you give replaces the stored one (to: the whole list, attachments: all " +
 			"attachments, body_markdown or body_html: the whole text); fields you leave out stay. A submitted or approved draft " +
@@ -175,7 +181,8 @@ var tools = []toolBinding{
 			"mail client saved the change as a new message: then mail_get_draft names it in edited_message_id). The changed " +
 			"copy reaches the Drafts folder with the next sync; once it is stored, the earlier copy goes to the trash by itself if " +
 			"it is unchanged (never deleted for good; see cleanup_action_ids in mail_get_draft). Do not delete draft copies with " +
-			"other tools. " + neverSends},
+			"other tools. " + holdNote + " Refused with copy_in_drafts when the draft already has or had a copy in the Drafts " +
+			"folder, and with changed_by_other when the human set the hold. " + neverSends},
 	{tool: "mail_get_draft", op: "drafts.get", title: "Read a draft", mail: true, omit: []string{"eml"},
 		defaults: map[string]any{"max_chars": ops.DefaultMaxChars},
 		desc: "Show a draft: status, recipients, subject, own text (body_text with signature, source=draft), the quoted or " +
@@ -207,7 +214,8 @@ var tools = []toolBinding{
 			"it yet (draft_changed: try again after the next sync), " +
 			"right after its copy was stored and before the mirror knows it (copy_not_mirrored: try again in a few seconds) or " +
 			"when the mirror no longer has it (copy_missing: it may have been sent or changed in the mail client; try again after " +
-			"the next sync). Copies already queued by an earlier action count as skipped. Do not delete draft copies with other " +
+			"the next sync). Copies already queued by an earlier action count as skipped. Refused with successor_held while the newer " +
+			"draft is held (hold_until; supersede after it is in the Drafts folder). Do not delete draft copies with other " +
 			"tools. dry_run=true only checks. " + neverSends},
 	// A11 Teil 2: eigenen, vom Menschen nicht angefassten Entwurf
 	// verwerfen (Nachtrag zu E2).

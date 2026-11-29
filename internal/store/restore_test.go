@@ -96,7 +96,7 @@ func TestPrepareRestored(t *testing.T) {
 	if hold != nil {
 		t.Fatalf("closed draft held: %v", *hold)
 	}
-	if ids, _, err := s.DraftPushCandidates(ctx, acct, true); err != nil || len(ids) != 0 {
+	if ids, _, err := s.DraftPushCandidates(ctx, acct, true, time.Now()); err != nil || len(ids) != 0 {
 		t.Fatalf("push candidates = %v %v", ids, err)
 	}
 	// Kennung, Verweise, Merkliste, Exportort.

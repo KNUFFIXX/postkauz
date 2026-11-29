@@ -32,18 +32,19 @@ func init() {
 var draftBindings = []binding{
 	{op: "drafts.create", path: []string{"draft", "new"}, args: cobra.NoArgs, flags: draftNewFlags, input: draftCreateInput("new"),
 		human:  renderDraftWrite,
-		covers: []string{"account", "kind", "identity", "to", "cc", "bcc", "subject", "body_markdown", "body_html", "attachments", "signature"}},
+		covers: []string{"account", "kind", "identity", "to", "cc", "bcc", "subject", "body_markdown", "body_html", "attachments", "signature", "hold_until"}},
 	{op: "drafts.create", path: []string{"draft", "reply"}, use: "<message-id|Message-ID>", args: cobra.ExactArgs(1), flags: draftReplyFlags,
 		input: draftCreateInput("reply"), human: renderDraftWrite,
 		covers: []string{"account", "kind", "in_reply_to", "in_reply_to_message_id", "identity", "to", "cc", "bcc", "subject",
-			"body_markdown", "body_html", "attachments", "quote", "signature", "derive_recipients"}},
+			"body_markdown", "body_html", "attachments", "quote", "signature", "derive_recipients", "hold_until"}},
 	{op: "drafts.create", path: []string{"draft", "forward"}, use: "<message-id|Message-ID>", args: cobra.ExactArgs(1), flags: draftForwardFlags,
 		input: draftCreateInput("forward"), human: renderDraftWrite,
 		covers: []string{"account", "kind", "in_reply_to", "in_reply_to_message_id", "identity", "to", "cc", "bcc", "subject",
-			"body_markdown", "body_html", "attachments", "signature", "include_attachments"}},
+			"body_markdown", "body_html", "attachments", "signature", "include_attachments", "hold_until"}},
 	{op: "drafts.update", path: []string{"draft", "edit"}, use: "<draft-id>", args: cobra.ExactArgs(1), flags: draftEditFlags,
 		input: draftEditInput, human: renderDraftWrite,
-		covers: []string{"draft_id", "to", "cc", "bcc", "subject", "body_markdown", "body_html", "attachments", "quote", "signature"}},
+		covers: []string{"draft_id", "to", "cc", "bcc", "subject", "body_markdown", "body_html", "attachments", "quote", "signature",
+			"hold_until"}},
 	{op: "drafts.get", path: []string{"draft", "show"}, use: "<draft-id> [-a ACCOUNT] [--max-chars N] [--eml]", args: cobra.ExactArgs(1), flags: draftShowFlags,
 		input: draftShowInput, human: renderDraftShow, notes: draftShowNotes, covers: []string{"draft_id", "account", "max_chars", "eml"}},
 	{op: "drafts.list", path: []string{"draft", "list"}, args: cobra.NoArgs, flags: draftListFlags, input: draftListInput,
@@ -129,6 +130,25 @@ func draftNewFlags(cmd *cobra.Command) {
 	draftContentFlags(cmd)
 	cmd.Flags().String("identity", "", "sender identity (address or id; default: the default identity of the account)")
 	cmd.Flags().Bool("no-signature", false, "do not append the signature of the identity")
+	holdUntilFlag(cmd)
+}
+
+// holdUntilFlag: Vorlagedatum (A13 Teil 1); "off" hebt bei draft edit auf.
+func holdUntilFlag(cmd *cobra.Command) {
+	cmd.Flags().String("hold-until", "", "keep the draft in PostKauz only until this time (YYYY-MM-DD = 06:00 local time, or RFC 3339) "+
+		"and put it into the Drafts folder then; only for a draft never put there; nothing is sent; draft edit: off lifts the hold")
+}
+
+// holdUntilInput setzt hold_until aus --hold-until ("off" = aufheben).
+func holdUntilInput(cmd *cobra.Command, m map[string]any) {
+	if !cmd.Flags().Changed("hold-until") {
+		return
+	}
+	v, _ := cmd.Flags().GetString("hold-until")
+	if strings.EqualFold(strings.TrimSpace(v), "off") {
+		v = ""
+	}
+	m["hold_until"] = v
 }
 
 func draftReplyFlags(cmd *cobra.Command) {
@@ -152,6 +172,7 @@ func draftEditFlags(cmd *cobra.Command) {
 	// --no-signature sind dasselbe wie --quote=false bzw. --signature=false.
 	cmd.Flags().Bool("no-quote", false, "remove the quote of the original message (same as --quote=false)")
 	cmd.Flags().Bool("no-signature", false, "remove the signature (same as --signature=false)")
+	holdUntilFlag(cmd)
 }
 
 // addrFlag liest eine wiederholbare Adressoption; leere Einträge fallen weg
@@ -254,6 +275,7 @@ func draftCreateInput(verb string) func(*cobra.Command, []string, *app) (json.Ra
 		if no, _ := f.GetBool("no-derive-recipients"); no {
 			m["derive_recipients"] = false
 		}
+		holdUntilInput(cmd, m)
 		return marshalInput(m)
 	}
 }
@@ -285,6 +307,7 @@ func draftEditInput(cmd *cobra.Command, args []string, a *app) (json.RawMessage,
 			m[n], _ = f.GetBool(n)
 		}
 	}
+	holdUntilInput(cmd, m)
 	if len(m) == 1 {
 		return nil, "", usageError{errors.New("nothing to change; see draft edit --help")}
 	}
@@ -567,6 +590,10 @@ func renderDraftShow(w io.Writer, out any) error {
 		// A10 Teil 2: geplant, nicht gesendet.
 		fmt.Fprintf(w, "\nscheduled:   %s (message %d; not sent yet)", o.ScheduledFor, o.ScheduledMessageID)
 	}
+	if o.HoldUntil != "" {
+		// A13 Teil 1 (e): gehalten, noch nicht im Entwürfe-Ordner.
+		fmt.Fprintf(w, "\nheld until:  %s (set by %s; put into the Drafts folder then, nothing is sent)", o.HoldUntil, o.HoldBy)
+	}
 	if o.EditedMessageID > 0 {
 		// A12 Teil 1 (c): im Mailprogramm als neue Nachricht weiterbearbeitet.
 		fmt.Fprintf(w, "\nedited:      message %d (changed in the mail client; %s show %d)", o.EditedMessageID, brand.Name, o.EditedMessageID)
@@ -667,6 +694,9 @@ func renderDraftList(w io.Writer, out any) error {
 	for _, d := range o.Drafts {
 		if d.ScheduledFor != "" {
 			fmt.Fprintf(w, "draft %d: scheduled in the mail client for %s; not sent yet\n", d.DraftID, d.ScheduledFor)
+		}
+		if d.HoldUntil != "" {
+			fmt.Fprintf(w, "draft %d: held until %s; not in the Drafts folder yet (nothing is sent)\n", d.DraftID, d.HoldUntil)
 		}
 	}
 	// Entscheid 43: ältere Kopien im Entwürfe-Ordner, je Entwurf eine Zeile.

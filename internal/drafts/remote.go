@@ -427,7 +427,7 @@ func (s *Service) PushCheck(ctx context.Context, id int64) (d store.Draft, state
 		if d, err = x.Draft(id); err != nil {
 			return err
 		}
-		if !Pending(d) {
+		if !Pending(d, now) {
 			return nil
 		}
 		// W1: Kopie eines abgebrochenen Versuchs zuerst übernehmen (sonst
@@ -435,7 +435,7 @@ func (s *Service) PushCheck(ctx context.Context, id int64) (d store.Draft, state
 		if _, err := s.adoptOrphan(x, &d, now); err != nil {
 			return err
 		}
-		if !Pending(d) {
+		if !Pending(d, now) {
 			return nil
 		}
 		cc, err := checkCopy(x, d)
@@ -455,11 +455,12 @@ func (s *Service) PushCheck(ctx context.Context, id int64) (d store.Draft, state
 	return d, state, err
 }
 
-// Pending meldet, ob die Kopie eines Entwurfs aussteht: remote_state
-// pending und nicht abgeschlossen (sent_by_human und abandoned werden nie
-// abgelegt).
-func Pending(d store.Draft) bool {
-	return d.RemoteState == RemotePending && !Status(d.Status).Closed()
+// Pending meldet, ob die Kopie eines Entwurfs zur Zeit now aussteht:
+// remote_state pending, nicht abgeschlossen (sent_by_human und abandoned
+// werden nie abgelegt) und nicht gehalten (A13 Teil 1 (b): Vorlagedatum
+// nach now).
+func Pending(d store.Draft, now time.Time) bool {
+	return d.RemoteState == RemotePending && !Status(d.Status).Closed() && !Held(d, now)
 }
 
 // PushStale setzt einen Entwurf in ready zurück, dessen beim Push gebaute
@@ -537,6 +538,11 @@ func (s *Service) Attempt(ctx context.Context, id int64, a store.PushAttempt) er
 		d, err := x.Draft(id)
 		if err != nil {
 			return err
+		}
+		if Held(d, now) {
+			// A13 Teil 1 (b): inzwischen gehalten (zwischen Warteschlange
+			// und APPEND): kein Versuch, kein Audit started.
+			return ErrHeld
 		}
 		if err := s.endAttempt(x, &d, now, ReasonAttemptWithoutCopy); err != nil {
 			return err
@@ -726,7 +732,7 @@ func (s *Service) NotePush(ctx context.Context, accountID, draftID int64, note s
 	}
 	return s.tx(ctx, func(x *store.DraftTx) error {
 		if draftID <= 0 {
-			_, err := x.SetPushNotePending(accountID, note)
+			_, err := x.SetPushNotePending(accountID, note, s.now())
 			return err
 		}
 		d, err := x.Draft(draftID)

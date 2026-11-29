@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -202,6 +203,10 @@ var cliSamples = []cliSample{
 	{"drafts.update", []string{"draft", "edit", "1", "--to", "neu@example.org", "--cc", "", "--bcc", "", "--subject", "Neu", "--body-file", "{body}",
 		"--attach", "notiz.txt", "--quote=false", "--signature=true"}, false},
 	{"drafts.update", []string{"draft", "edit", "1", "--html-file", "{html-body}", "--no-attachments"}, false},
+	// A13 Teil 1: --hold-until (off an einem nicht gehaltenen Entwurf: ohne Wirkung).
+	{"drafts.create", []string{"draft", "new", "-a", "demo", "--to", "a@example.org", "--body-file", "{body}", "--hold-until",
+		time.Now().AddDate(0, 0, 30).Format("2006-01-02")}, false},
+	{"drafts.update", []string{"draft", "edit", "1", "--hold-until", "off"}, false},
 	{"drafts.get", []string{"draft", "show", "1"}, false},
 	{"drafts.get", []string{"draft", "show", "1", "--eml"}, false},
 	{"drafts.get", []string{"draft", "show", "1", "-a", "demo", "--max-chars", "100"}, false},

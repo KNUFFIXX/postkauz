@@ -73,7 +73,7 @@ func TestA11DiscardNeverPushed(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM actions`); n != 0 {
 		t.Fatalf("actions = %d", n)
 	}
-	q, err := e.st.DraftPushQueue(ctx, e.acc, true)
+	q, err := e.st.DraftPushQueue(ctx, e.acc, true, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestA11DiscardNeverPushed(t *testing.T) {
 			t.Fatal("closed draft still in the push queue")
 		}
 	}
-	if Pending(e.draft(d.ID)) {
+	if Pending(e.draft(d.ID), time.Now()) {
 		t.Fatal("closed draft pending")
 	}
 }

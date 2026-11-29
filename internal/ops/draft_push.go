@@ -154,7 +154,7 @@ func (p *DraftPusher) settling(pushedBefore bool, updated time.Time) bool {
 // queue liefert die Entwürfe, die jetzt abgelegt werden dürfen, und die
 // Zahl derer, die nach einer Änderung noch warten.
 func (p *DraftPusher) queue(ctx context.Context, accountID int64, retry bool) (due []store.DraftPushItem, waiting int, err error) {
-	items, err := p.o.svc.Store.DraftPushQueue(ctx, accountID, retry)
+	items, err := p.o.svc.Store.DraftPushQueue(ctx, accountID, retry, p.now())
 	for _, it := range items {
 		if p.settling(it.Pushed, it.UpdatedAt) {
 			waiting++
@@ -180,7 +180,7 @@ func (p *DraftPusher) now() time.Time {
 // warten und kein Job offen ist (der Sync holt so auch nach, was ein
 // gescheiterter Job liegen ließ).
 func (p *DraftPusher) EnsureJob(ctx context.Context, accountID int64) error {
-	_, err := p.o.svc.Store.EnsureDraftPushJob(ctx, accountID, time.Now())
+	_, err := p.o.svc.Store.EnsureDraftPushJob(ctx, accountID, p.now())
 	return err
 }
 
@@ -251,7 +251,22 @@ func (p *DraftPusher) pushOne(ctx context.Context, acc store.Account, mailboxID,
 	if err != nil {
 		return err
 	}
-	if drafts.Pending(before) && p.settling(before.PushedContentHash != "", before.UpdatedAt) {
+	// A13 Teil 1 (c): Ein fälliges Vorlagedatum endet, sobald der Push den
+	// Entwurf behandelt hat, in jedem Ausgang (drafts.hold_released).
+	var held *store.DraftHold
+	if drafts.HoldDue(before, p.now()) {
+		h := *before.Hold
+		held = &h
+	}
+	release := func(outcome string) error {
+		if held == nil {
+			return nil
+		}
+		h := *held
+		held = nil
+		return svc.ReleaseHold(context.WithoutCancel(ctx), id, h, outcome)
+	}
+	if drafts.Pending(before, p.now()) && p.settling(before.PushedContentHash != "", before.UpdatedAt) {
 		// Entscheid 43: inzwischen erneut geändert (ein anderer Prozess,
 		// nachdem die Warteschlange gelesen war).
 		rep.Waiting++
@@ -270,8 +285,8 @@ func (p *DraftPusher) pushOne(ctx context.Context, acc store.Account, mailboxID,
 	case state == drafts.RemoteMissing:
 		rep.Missing++
 		return nil
-	case !drafts.Pending(d):
-		return nil // inzwischen abgelegt, abgeschlossen oder übernommen
+	case !drafts.Pending(d, p.now()):
+		return nil // inzwischen abgelegt, abgeschlossen, übernommen oder gehalten
 	}
 	// A8, A-F3: Gilt der Schlüssel, für den der Entwurf entstand, der ihn
 	// zuletzt geändert oder vorgelegt hat, noch (Widerruf, Ablauf, Scope)?
@@ -293,7 +308,7 @@ func (p *DraftPusher) pushOne(ctx context.Context, acc store.Account, mailboxID,
 		if res.Changed {
 			rep.KeyRevoked++
 		}
-		return nil
+		return release(drafts.HoldOutcomeKeyDenied)
 	}
 	fp := drafts.Fingerprint(d)
 	// E11: Date setzt jeder Push neu (sekundengenau wie die Kopfzeile).
@@ -311,10 +326,16 @@ func (p *DraftPusher) pushOne(ctx context.Context, acc store.Account, mailboxID,
 			for k, v := range de.Audit {
 				params[k] = v
 			}
-			return svc.PushDenied(ctx, d.ID, de.Reason, params)
+			if err := svc.PushDenied(ctx, d.ID, de.Reason, params); err != nil {
+				return err
+			}
+			return release(drafts.HoldOutcomeAttachDenied)
 		}
 		rep.Failed++
-		return svc.NotePush(ctx, acc.ID, d.ID, drafts.PushNotePushFailed)
+		if err := svc.NotePush(ctx, acc.ID, d.ID, drafts.PushNotePushFailed); err != nil {
+			return err
+		}
+		return release(drafts.HoldOutcomePushFailed)
 	}
 	if d.Status == string(drafts.StatusReady) {
 		ok, err := p.approvedMessage(ctx, d, compose.MessageHash(msg.Raw))
@@ -334,14 +355,21 @@ func (p *DraftPusher) pushOne(ctx context.Context, acc store.Account, mailboxID,
 	// W1: Versuch vor dem APPEND vermerken; endet der Lauf vor dem Vermerk
 	// der Kopie, übernimmt der nächste Push sie statt einer zweiten.
 	if err := svc.Attempt(ctx, d.ID, store.PushAttempt{MailboxID: mailboxID, ContentHash: app.ContentHash(msg.Raw), MessageHash: mh,
-		Date: dateText, Fingerprint: fp}); err != nil {
+		Date: dateText, Fingerprint: fp}); errors.Is(err, drafts.ErrHeld) {
+		// A13 Teil 1 (b): inzwischen gehalten; kein APPEND, kein
+		// Rejected, kein push_failed.
+		return nil
+	} else if err != nil {
 		return err
 	}
 	cp, err := app.AppendDraft(ctx, msg.Raw, d.MessageIDHeader, date)
 	if errors.Is(err, ErrAppendRejected) {
 		// W3: nur dieser Entwurf; die übrigen werden weiter abgelegt.
 		rep.Rejected++
-		return svc.Rejected(ctx, d.ID)
+		if err := svc.Rejected(ctx, d.ID); err != nil {
+			return err
+		}
+		return release(drafts.HoldOutcomeRejected)
 	}
 	if err != nil {
 		if errors.Is(err, provider.ErrConnection) {
@@ -363,7 +391,7 @@ func (p *DraftPusher) pushOne(ctx context.Context, acc store.Account, mailboxID,
 	}
 	rep.Pushed++
 	rep.DraftIDs = append(rep.DraftIDs, d.ID)
-	return nil
+	return release(drafts.HoldOutcomePushed)
 }
 
 // denial ist das Ergebnis von originDenied: der Grund (key_revoked,
