@@ -59,14 +59,19 @@
            zwei vollstaendige Laeufe: nie taken_over (pushed oder moved im
            Audit); drafts.update -> ok, danach nur die neue Kopie im
            Entwuerfe-Ordner; zuletzt drafts.discard -> Kopie im Papierkorb.
+      B.4  (Mensch, laeuft VOR B.3) doctor --json: pdftotext.probe ok,
+           Felder je Konto, notes; Exit-Code 0 trotz notes (ohne notes INFO).
       B.3  (Mensch) postkauz attach retry --account <-RetryAccount>
            --message <-RetryMessage> fuer die Anhaenge aus D17 (B6): nach dem
            naechsten Lauf ok, attach text liefert Text.
-      B.4  (Mensch) doctor --json: pdftotext.probe ok, Felder je Konto,
-           notes; Exit-Code 0 trotz notes.
+
+    Start: im Hintergrund (Start-Process, Protokoll mitlesen mit
+    Get-Content -Wait), nicht synchron; abnahme_D18.md Abschnitte 3, 5, 6.
 
     Modus "Rueckweg" (-Rueckweg): wie D17 (keine Aktion draft_update/
-      draft_discard offen), dazu [extract] heraus, bevor rc9 startet; W3:
+      draft_discard offen), dazu [extract] heraus, bevor rc9 startet; R.0h
+      liest eine temporaere Konfiguration NEBEN -Config (dieselbe
+      policy.toml, R.0h2 prueft policy_version); W3:
       FAIL in R.1 (nichts getauscht) -> Aufgaben wieder an, wenn rc10 noch
       an seinem Platz liegt.
 
@@ -74,8 +79,8 @@
     <Nr> ...", "INFO <Nr> ..." oder "SKIP <Nr> ...". Betreff, Adressen,
     Mailtext, Ordnernamen, Dateinamen, Schluessel, Konto- und Aufgabennamen
     stehen nie im Protokoll (Konten als "Konto <n>", Aufgaben als "Aufgabe
-    <n>"; W2: in Teil B werden alle Konten aus accounts list vor der ersten
-    Protokollzeile maskiert). Letzte Zeile: "D18: <n> OK, <m> FAIL, <w> WARN,
+    <n>"; W2: in jedem Modus werden alle Konten aus accounts list vor der
+    ersten Protokollzeile maskiert). Letzte Zeile: "D18: <n> OK, <m> FAIL, <w> WARN,
     <s> SKIP". Exit 0 nur ohne FAIL.
 
 .PARAMETER Exe
@@ -144,7 +149,7 @@
     Teil B, B.3: lokale ID der Nachricht mit den gescheiterten Anhaengen.
 
 .PARAMETER Steps
-    Teil B, optional: nur diese Schritte (Standard B.1,B.2,B.3,B.4).
+    Teil B, optional: nur diese Schritte (Standard B.1,B.2,B.4,B.3).
 
 .PARAMETER BigMB
     Teil B, B.2: Groesse des erzeugten Anhangs in MB (Standard 11).
@@ -159,9 +164,6 @@
 .PARAMETER ExtractMessages
     Teil A, optional: lokale Nachrichten-IDs (mit Komma), deren Anhaenge
     aus dem Betrieb als gescheitert bekannt sind (zusaetzlich zur Suche).
-
-.PARAMETER ExtractAttachments
-    Nicht mehr benutzt (D17 B.5); bleibt fuer gleiche Aufrufe.
 
 .PARAMETER WaitPushMinutes
     Teil B: Frist fuer das Ablegen einer Kopie (Standard 12).
@@ -223,7 +225,6 @@ param(
     [int] $ExtractDays = 30,
     [int] $ExtractMaxMessages = 1000,
     [string[]] $ExtractMessages = @(),
-    [string[]] $ExtractAttachments = @(),
     [int] $WaitPushMinutes = 12,
     [int] $WaitCleanupMinutes = 2,
     [int] $WaitRunMinutes = 10,
@@ -243,8 +244,7 @@ $Accounts = Split-List $Accounts
 $Tasks = Split-List $Tasks
 $Steps = Split-List $Steps
 $ExtractMessages = Split-List $ExtractMessages
-$ExtractAttachments = Split-List $ExtractAttachments
-if ($Steps.Count -eq 0) { $Steps = @('B.1', 'B.2', 'B.3', 'B.4') }
+if ($Steps.Count -eq 0) { $Steps = @('B.1', 'B.2', 'B.4', 'B.3') }
 $SelfAccount = $SelfAccount.Trim()
 $script:Utf8 = New-Object System.Text.UTF8Encoding $false
 $script:NOk = 0
@@ -885,7 +885,11 @@ function Get-ProgramVersion {
 function Restore-Program {
     param([string] $Keep, [string] $Nr)
     # A12: rc9 startet mit [extract] nicht; vor dem Zuruecklegen heraus.
-    [void] (Clear-ExtractConfig ($Nr + 'x'))
+    # Gelingt das nicht, wird nicht zurueckgelegt (rc9 startete nicht).
+    if (-not (Clear-ExtractConfig ($Nr + 'x'))) {
+        Add-Check $Nr 'altes Programm NICHT zurueckgelegt: [extract] liess sich nicht aus der Konfiguration nehmen (rc9 startete damit nicht)' $false
+        return $false
+    }
     $err = ''
     $aside = ''
     try {
@@ -1429,8 +1433,8 @@ function Clear-DraftActions {
 
 # Zaehlt mit $Prog: draft list --json (older_copies: Kopien mit derselben
 # Message-ID, die laut Spiegel noch im Entwuerfe-Ordner liegen) und je
-# offenem Entwurf draft show (remote_previous_uids: mit rc9 alle vermerkten
-# frueheren Kopien, mit rc10 nur die noch im Entwuerfe-Ordner).
+# offenem Entwurf draft show (remote_previous_uids: seit A11, also mit rc9
+# und rc10, nur die laut Spiegel noch im Entwuerfe-Ordner).
 function Get-CopyCounts {
     param([string] $Prog)
     $l = Get-Drafts $Prog @('draft', 'pending_approval', 'ready')
@@ -1636,10 +1640,6 @@ function Get-TransientBreakdown {
     return New-Object PSObject -Property @{ Res = $res; Items = $items; Line = $line }
 }
 
-# Datei mit den voruebergehend gescheiterten Anhaengen fuer B.5 (nur
-# Zahlen: "<anhang> <nachricht>" je Zeile), neben dem Programm.
-function Get-ExtractFile { return (Join-Path $script:ExeDir 'D18_anhaenge.txt') }
-
 # ---- vollstaendiger Lauf (K4)
 
 # K4: Wartet bis $Minutes auf einen neueren ABGESCHLOSSENEN Lauf des ganzen
@@ -1719,6 +1719,15 @@ function Get-PathPdfToText {
 # Erste Zeile von "<Programm> -v" (Poppler und Xpdf schreiben nach stderr).
 function Get-ToolVersion {
     param([string] $Path)
+    foreach ($l in ((Get-ToolText $Path) -split "`n")) { if ($l.Trim()) { return $l.Trim() } }
+    return ''
+}
+
+# Ganze Ausgabe von "<Programm> -v" (stderr und stdout, hoechstens 4000
+# Zeichen): Poppler nennt sich erst in der zweiten Zeile ("Copyright ...
+# The Poppler Developers").
+function Get-ToolText {
+    param([string] $Path)
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return '' }
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -1734,8 +1743,9 @@ function Get-ToolVersion {
         if (-not $p.WaitForExit(10000)) { try { $p.Kill() } catch { } }
         [void] $o.Wait(5000)
         [void] $e.Wait(5000)
-        $all = ([string] $e.Result) + "`n" + ([string] $o.Result)
-        foreach ($l in ($all -split "`n")) { if ($l.Trim()) { return $l.Trim() } }
+        $all = (([string] $e.Result) + "`n" + ([string] $o.Result)) -replace "`r", ''
+        if ($all.Length -gt 4000) { $all = $all.Substring(0, 4000) }
+        return $all.Trim()
     } catch { }
     return ''
 }
@@ -1778,6 +1788,10 @@ function Test-ExtractInConfig {
 function Set-ExtractConfig {
     param([string] $Nr)
     $okB = Backup-Config
+    if (-not $okB) {
+        Add-Check $Nr '[extract] pdftotext NICHT eingetragen: Sicherung der Konfiguration gescheitert (nichts geschrieben)' $false
+        return
+    }
     $err = ''
     try {
         $text = [System.IO.File]::ReadAllText($Config)
@@ -1834,10 +1848,24 @@ function Clear-ExtractConfig {
 
 # Temporaere Kopie der Konfiguration ohne [extract] (R.0h, rc9 vor dem
 # Tausch).
+# Nachbesserung 1: neben -Config, nicht in %TEMP%: PostKauz liest
+# policy.toml aus dem Ordner der Konfiguration und traegt sie bei jedem
+# Start ein; aus %TEMP% liefe rc9 mit der Standard-Policy und schriebe sie
+# als neue Version in die Live-Datenbank.
 function New-ConfigWithoutExtract {
-    $t = Join-Path ([System.IO.Path]::GetTempPath()) ('d18-config-' + [guid]::NewGuid().ToString('N') + '.toml')
+    $t = Join-Path (Split-Path -Parent ([System.IO.Path]::GetFullPath($Config))) ('config.d18-ohne-extract-' + [guid]::NewGuid().ToString('N') + '.toml')
     [System.IO.File]::WriteAllText($t, (Remove-ExtractTable ([System.IO.File]::ReadAllText($Config))), $script:Utf8)
     return $t
+}
+
+# policy_version aus doctor --json ($Prog mit gueltiger Konfiguration;
+# -1 ohne Programm oder unlesbar).
+function Get-PolicyVersion {
+    param([string] $Prog)
+    if (-not $Prog -or -not (Test-Path -LiteralPath $Prog)) { return [int64] -1 }
+    $j = Get-Json (Invoke-Pk $Prog @('doctor', '--json')).Out
+    if ($null -eq $j -or $null -eq $j.policy_version) { return [int64] -1 }
+    return [int64] $j.policy_version
 }
 
 # doctor --json mit rc10: pdftotext (A12 Teil 3 (b), (d)).
@@ -1874,7 +1902,14 @@ function Get-FailedFromDoctor {
 function Write-TasksOff {
     param([string] $Why)
     $labels = @($Tasks | ForEach-Object { $_ })
-    Write-Log ('AUFGABEN AUS: ' + ($labels -join ', ') + '. Grund: ' + $Why + '. Default (abnahme_D18.md Abschnitt 8): nicht von Hand einschalten; Claude meldet den Stand, der Betreiber entscheidet, ob rc10 bleibt (Aufgaben mit postkauz.exe einschalten) oder der Rueckweg laeuft (-Rueckweg).')
+    $cur = Get-ProgramVersion $script:ExeFull
+    if (-not $cur) { $cur = 'fehlt oder meldet keine Version' }
+    if ($Rueckweg) {
+        $def = 'nicht von Hand einschalten; Claude meldet den Stand (postkauz.exe meldet ' + $cur + '), der Betreiber entscheidet: Rueckweg von Hand nach abnahme_D18.md Abschnitt 6 fertig machen ([extract] heraus, postkauz-rc9.exe an seinen Platz, doctor, Aufgaben an) oder rc10 behalten (Aufgaben mit postkauz.exe einschalten)'
+    } else {
+        $def = 'nicht von Hand einschalten; Claude meldet den Stand (postkauz.exe meldet ' + $cur + '), der Betreiber entscheidet, ob rc10 bleibt (Aufgaben mit postkauz.exe einschalten) oder der Rueckweg laeuft (-Rueckweg)'
+    }
+    Write-Log ('AUFGABEN AUS: ' + ($labels -join ', ') + '. Grund: ' + $Why + '. Default (abnahme_D18.md Abschnitt 8): ' + $def + '.')
 }
 
 # ---------------------------------------------------------------- Teil A
@@ -1919,20 +1954,22 @@ function Invoke-Umstellung {
     $pc = Test-PreviousCopiesKey
     Add-Info '0.7b' ('[draft] previous_copies gesetzt: ' + $pc + ' (rc9 und rc10 kennen ihn; fuer Teil B nicht setzen)')
     Test-MailboxRoles $script:ExeFull '0.8'
-    # A11 Teil 1 (d): Der erste Lauf mit rc10 legt fruehere Kopien offener
-    # Entwuerfe in den Papierkorb; mit rc9 zaehlen.
+    # Fruehere Kopien offener Entwuerfe (rc9 raeumt sie seit A11 schon auf;
+    # gezaehlt zum Vergleich mit 1.5 und 3.1b).
     $c = Get-CopyCounts $script:ExeFull
     if ($c.Ok) { Add-Info '0.9' ('vorher (rc9): ' + $c.Line) } else { Add-Warn '0.9' 'draft list --json nicht lesbar; fruehere Kopien nicht gezaehlt' }
     # A11 Teil 3: Anhaenge mit failed je Konto (kein eigenes Kommando).
     $script:TransientList = Measure-Extract $script:ExeFull '0.10' 'vorher, rc9'
     if ($null -eq $script:TransientList) { $script:TransientList = @() }
     $ids = @($script:TransientList | Select-Object -First 50 | ForEach-Object { [string] $_.Aid })
-    Add-Info '0.10b' ('voruebergehend gescheiterte Anhaenge (IDs, hoechstens 50): ' + $script:TransientList.Count + $(if ($ids.Count -gt 0) { ': ' + ($ids -join ', ') } else { '' }) + '; der erste Lauf mit rc10 reiht sie wieder ein')
+    Add-Info '0.10b' ('voruebergehend gescheiterte Anhaenge (IDs, hoechstens 50): ' + $script:TransientList.Count + $(if ($ids.Count -gt 0) { ': ' + ($ids -join ', ') } else { '' }) + '; rc9 hat das einmalige Wiedereinreihen (A11) schon erledigt, rc10 reiht sie nicht erneut ein; die am falschen PDF-Programm gescheiterten holt B.3 mit attach retry nach')
     # A12 Teil 3 (a): das PDF-Programm (Pflicht), vor dem Tausch geprueft.
-    $pdfOk = ($PdfToText -and [System.IO.Path]::IsPathRooted($PdfToText) -and -not $PdfToText.Contains("'") -and (Test-Path -LiteralPath $PdfToText -PathType Leaf))
+    $absPath = ($PdfToText -match '^[A-Za-z]:\\' -or $PdfToText -match '^\\\\[^\\]+\\[^\\]+\\')
+    $pdfOk = ($PdfToText -and $absPath -and -not $PdfToText.Contains("'") -and (Test-Path -LiteralPath $PdfToText -PathType Leaf))
     $pv = ''
-    if ($pdfOk) { $pv = Get-ToolVersion $PdfToText }
-    Add-Check '0.11' ('-PdfToText angegeben, absolut, ohne Hochkomma, vorhanden, "-v" meldet Poppler (rc9 kennt die Probe nicht)') ($pdfOk -and $pv -match '(?i)poppler|pdftotext version 2[0-9]\.') ('Pfad: ' + $PdfToText + "`n-v: " + $pv)
+    if ($pdfOk) { $pv = Get-ToolText $PdfToText }
+    $isPoppler = ($pv -match '(?i)poppler' -and $pv -notmatch '(?i)xpdf')
+    Add-Check '0.11' ('-PdfToText angegeben, absolut (Laufwerk oder UNC), ohne Hochkomma, vorhanden, "-v" meldet Poppler (rc9 kennt die Probe nicht)') ($pdfOk -and $isPoppler) ('Pfad: ' + $PdfToText + ', absolut: ' + $absPath + "`n-v: " + (Limit-Text $pv 6 600))
     $first = Get-PathPdfToText
     $fv = ''
     if ($first) { $fv = Get-ToolVersion $first }
@@ -1940,7 +1977,7 @@ function Invoke-Umstellung {
     Add-Info '0.11c' ('[extract] steht in der Konfiguration: ' + (Test-ExtractInConfig) + ' (mit rc9 nicht moeglich; das Skript traegt es nach dem Tausch ein)')
     $rc = Get-RemoteCounts $script:ExeFull
     $script:RemoteBefore = $rc
-    if ($rc.Ok) { Add-Info '0.12' ('offene Entwuerfe vorher (rc9): ' + $rc.Line + '; A12 kann missing auf taken_over setzen und moved vergeben (kein Fehler)') } else { Add-Warn '0.12' 'draft list --json nicht lesbar; taken_over/missing nicht gezaehlt' }
+    if ($rc.Ok) { Add-Info '0.12' ('offene Entwuerfe vor dem Anhalten der Aufgaben (rc9): ' + $rc.Line + '; A12 kann missing auf taken_over setzen und moved vergeben (kein Fehler)') } else { Add-Warn '0.12' 'draft list --json nicht lesbar; taken_over/missing nicht gezaehlt' }
     if ($script:NFail -gt 0) { Stop-D18 'Voraussetzungen fehlen; nichts geaendert' }
 
     Write-Log '--- Teil 1: Stand vorher (altes Programm)'
@@ -1955,6 +1992,9 @@ function Invoke-Umstellung {
     Set-AuditMark $script:ExeFull '1.3a' $beforeAt
     if ($script:NFail -gt 0) { Stop-D18 'Stand vorher nicht lesbar; nichts getauscht' }
     if ($BackupTo) {
+        if (Test-Path -LiteralPath (Join-Path $BackupTo 'manifest.json')) {
+            Add-Info '1.4a' 'im Ziel von -BackupTo liegt schon eine Sicherung (manifest.json): der Schnappschuss vor dem Tausch ersetzt den aelteren (etwa den der letzten Wochensicherung); Blobs, die schon dort liegen, werden nicht neu kopiert'
+        }
         $b = Invoke-Pk $script:ExeFull @('backup', 'create', '--to', $BackupTo) -TimeoutSec 7200
         Add-Check '1.4' 'Sicherung geschrieben (betrieb.md 2.2): Exit 0 und "backup written to"' ($b.Exit -eq 0 -and $b.Out -match 'backup written to') ('exit ' + $b.Exit)
         if ($script:NFail -gt 0) { Stop-D18 'Sicherung gescheitert; nichts getauscht' }
@@ -1964,16 +2004,9 @@ function Invoke-Umstellung {
     $c = Get-CopyCounts $script:ExeFull
     $script:CopiesBefore = $c
     if ($c.Ok) {
-        Add-Info '1.5' ('vor dem Tausch (rc9, Aufgaben aus): ' + $c.Line + '. Der erste Lauf mit rc10 legt fuer die Kandidaten (draft/pending_approval, unveraendert, vom Anleger zuletzt geaendert, nicht geplant) Papierkorb-Aktionen an; der zweite fuehrt sie aus.')
+        Add-Info '1.5' ('vor dem Tausch (rc9, Aufgaben aus): ' + $c.Line + '. rc9 raeumt fruehere eigene Kopien schon auf (A11); rc10 zaehlt die Ziele fuer die Policy neu (A12 Teil 2): der erste Lauf kann Aktionen fuer Entwuerfe mit mehr als 50 Ablagen nachholen, die rc9 wegen confirm_count ausliess, der zweite fuehrt sie aus.')
     } else {
         Add-Warn '1.5' 'draft list --json nicht lesbar; fruehere Kopien nicht gezaehlt'
-    }
-    try {
-        $lines = @($script:TransientList | ForEach-Object { [string] $_.Aid + ' ' + [string] $_.Mid })
-        [System.IO.File]::WriteAllText((Get-ExtractFile), (($lines -join "`r`n") + "`r`n"), $script:Utf8)
-        Add-Info '1.6' ('Liste der voruebergehend gescheiterten Anhaenge fuer B.5 geschrieben (nur IDs): D18_anhaenge.txt neben dem Programm, ' + $lines.Count + ' Zeilen')
-    } catch {
-        Add-Warn '1.6' ('Liste fuer B.5 nicht geschrieben: ' + $_.Exception.Message + ' (B.5 dann mit -ExtractAttachments aus 0.10b)')
     }
 
     Write-Log '--- Teil 2: Programm tauschen'
@@ -2013,11 +2046,12 @@ function Invoke-Umstellung {
     $s1 = Invoke-SyncRun $script:ExeFull '3.1' 'erster Lauf'
     $oa = Get-DraftOriginActions $script:ExeFull @('draft_update') $script:SwapAt
     $c1 = Get-CopyCounts $script:ExeFull
-    Add-Info '3.1b' ('fruehere Kopien nach dem ersten Lauf: Nachlauf hat ' + $s1.Actions + ' Papierkorb-Aktionen mit ' + $s1.Copies + ' Kopien angelegt (Herkunft draft_update; ausgefuehrt im zweiten Lauf). Vorher (1.5): Summe older_copies ' + $script:CopiesBefore.Sum + ', Kandidaten ' + $script:CopiesBefore.Cand) ('jetzt (rc10): ' + $c1.Line + "`nAktionen draft_update seit dem Tausch: " + $oa.Line)
+    Add-Info '3.1b' ('fruehere Kopien nach dem ersten Lauf: Nachlauf hat ' + $s1.Actions + ' Papierkorb-Aktionen mit ' + $s1.Copies + ' Kopien angelegt (Herkunft draft_update; mit A12 auch fuer Entwuerfe mit mehr als 50 Ablagen; ausgefuehrt im zweiten Lauf). Vorher (1.5): Summe older_copies ' + $script:CopiesBefore.Sum + ', Kandidaten ' + $script:CopiesBefore.Cand) ('jetzt (rc10): ' + $c1.Line + "`nAktionen draft_update seit dem Tausch: " + $oa.Line)
     if ($script:TransientList.Count -gt 0) {
         $bd = Get-TransientBreakdown $script:ExeFull $script:TransientList
         Add-Info '3.1c' ('vorher voruebergehend gescheiterte Anhaenge (' + $script:TransientList.Count + ') nach dem ersten Lauf: ' + $bd.Line)
-        if ($bd.Res.failed_old -gt 0) { Add-Warn '3.1c' ('noch ' + $bd.Res.failed_old + ' mit altem voruebergehendem Grund failed: nicht wieder eingereiht (A11 Teil 3 (b)); Claude prueft das Log des Laufs') }
+        # rc9 hat das Wiedereinreihen (A11 Teil 3 (b)) schon einmal je Konto
+        # erledigt; rc10 wiederholt es nicht (kein WARN).
     } else {
         Add-Info '3.1c' 'keine voruebergehend gescheiterten Anhaenge in 0.10 gefunden'
     }
@@ -2546,9 +2580,9 @@ function Get-SizeLimits {
     try {
         $t = [System.IO.File]::ReadAllText($Config)
         $x = [regex]::Match($t, '(?m)^\s*max_message_bytes\s*=\s*([0-9_]+)')
-        if ($x.Success) { $mm = [int64] ($x.Groups[1].Value -replace '_', '') }
+        if ($x.Success) { $v = [int64] ($x.Groups[1].Value -replace '_', ''); if ($v -gt 0) { $mm = $v } }
         $y = [regex]::Match($t, '(?m)^\s*max_attachment_bytes\s*=\s*([0-9_]+)')
-        if ($y.Success) { $ma = [int64] ($y.Groups[1].Value -replace '_', '') }
+        if ($y.Success) { $v = [int64] ($y.Groups[1].Value -replace '_', ''); if ($v -gt 0) { $ma = $v } }
     } catch { }
     return New-Object PSObject -Property @{ Message = $mm; Attachment = $ma }
 }
@@ -2559,7 +2593,9 @@ function Invoke-B2 {
     if (-not $AgentKeyFile) { Add-Skip 'B.2' 'ohne -AgentKeyFile'; return }
     $lim = Get-SizeLimits
     $bytes = [int64] $BigMB * 1024 * 1024
-    $estimate = [int64] ($bytes * 4 / 3 + 200000)
+    # base64: 4 Zeichen je 3 Bytes, CRLF nach je 76 Zeichen, dazu Kopf und Text.
+    $b64 = [int64] ([math]::Ceiling($bytes / 3.0) * 4)
+    $estimate = [int64] ($b64 + [math]::Ceiling($b64 / 76.0) * 2 + 200000)
     if ($lim.Message -le $estimate -or $lim.Attachment -lt $bytes) {
         Add-Skip 'B.2' ('[imap] max_message_bytes (' + $lim.Message + ') nicht groesser als die Nachricht (etwa ' + $estimate + ') oder [draft] max_attachment_bytes (' + $lim.Attachment + ') kleiner als der Anhang')
         return
@@ -2613,7 +2649,10 @@ function Invoke-B2 {
     if ($null -ne $dd -and $null -ne $dd.remote_uid) { $uidNow = [int64] $dd.remote_uid }
     $way = 'unveraendert pushed (uid ' + $uid0 + ')'
     if ($moved -gt 0) { $way = 'moved im Audit (' + $moved + 'x; uid ' + $uid0 + ' -> ' + $uidNow + ')' }
-    Add-Check 'B.2c' ('nach ' + $QuietMinutes + ' Minuten und zwei vollstaendigen Laeufen: nie taken_over, remote pushed (' + $way + ')') (-not $seen.ContainsKey('taken_over') -and $null -ne $dd -and [string] $dd.remote -eq 'pushed') ('gesehen: ' + (($seen.Keys | Sort-Object) -join ', ') + "`nAudit remote_check: " + (($reasons) -join ', ') + "`nLaeufe: " + $r1.Why + ' / ' + $r2.Why)
+    # Nachbesserung 1: OK nur, wenn beide Laeufe vollstaendig waren und das
+    # Audit kein taken_over nennt (ein voruebergehendes taken_over, das ueber
+    # moved wieder pushed wurde, faellt sonst durch die Stichproben).
+    Add-Check 'B.2c' ('nach ' + $QuietMinutes + ' Minuten und zwei vollstaendigen Laeufen: nie taken_over (Stichproben und Audit), remote pushed (' + $way + ')') ($r1.Ok -and $r2.Ok -and $reasons -notcontains 'taken_over' -and -not $seen.ContainsKey('taken_over') -and $null -ne $dd -and [string] $dd.remote -eq 'pushed') ('gesehen: ' + (($seen.Keys | Sort-Object) -join ', ') + "`nAudit remote_check: " + (($reasons) -join ', ') + "`nLaeufe: " + $r1.Why + ' / ' + $r2.Why)
     $u = Update-ProbeDraft $id "Hallo,`n`ndas ist Abnahme D18 Teil B.2 (grosser Anhang, Zufallsdaten). Ein Satz mehr.`n`nViele Gruesse" -Nr 'B.2d'
     Add-Check 'B.2d' ('drafts.update ' + $id + ' (ein Satz) ok') $u.Ok ('Grund ' + $u.Reason)
     if (-not $u.Ok) { Stop-Step 'update abgelehnt' }
@@ -2692,7 +2731,12 @@ function Invoke-B4 {
     }
     Add-Check 'B.4b' 'doctor --json: je Konto extract_failed, extract_failed_exhausted, extract_waiting, extract_skipped_tool, draft_copies_given_up; oben notes' ($null -ne $j -and $fields -and $null -ne $j.PSObject.Properties['notes']) ('Konten: ' + @(Get-Arr $j.accounts).Count)
     if ($null -ne $j) { Add-Info 'B.4c' ('Zaehler: ' + (Get-FailedFromDoctor $j).Line + '; notes: ' + @(Get-Arr $j.notes).Count) }
-    Add-Check 'B.4d' 'doctor Exit-Code 0 (notes aendern ihn nicht)' ($d.Exit -eq 0) ('exit ' + $d.Exit)
+    $nNotes = @(Get-Arr $j.notes).Count
+    if ($nNotes -gt 0) {
+        Add-Check 'B.4d' ('doctor Exit-Code 0 trotz ' + $nNotes + ' notes (notes aendern ihn nicht)') ($d.Exit -eq 0) ('exit ' + $d.Exit)
+    } else {
+        Add-Info 'B.4d' ('keine notes im Bestand: "Exit-Code unveraendert durch notes" hier nicht belegbar (exit ' + $d.Exit + ')')
+    }
 }
 
 function Invoke-TeilB {
@@ -2730,8 +2774,10 @@ function Invoke-TeilB {
     Set-AuditMark $script:ExeFull 'BV.7' ([DateTimeOffset]::Now)
     Invoke-Step 'B.1' { Invoke-B1 }
     Invoke-Step 'B.2' { Invoke-B2 }
-    Invoke-Step 'B.3' { Invoke-B3 }
+    # Nachbesserung 1: B.4 vor B.3 (B.3 setzt die gescheiterten Anhaenge
+    # zurueck, die einzige bekannte Quelle von notes).
     Invoke-Step 'B.4' { Invoke-B4 }
+    Invoke-Step 'B.3' { Invoke-B3 }
     $open = @()
     foreach ($x in @($script:ProbeDrafts)) {
         $dd = Get-DraftDetail $script:ExeFull $x
@@ -2779,8 +2825,13 @@ function Invoke-Rueckweg {
     # K3: vor dem ersten aendernden Schritt accounts list mit dem ALTEN
     # Programm gegen -Accounts (prueft zugleich -DataDir und -Config fuer
     # rc9).
+    $pv0 = Get-PolicyVersion $checkProg
     $tmpCfg = New-ConfigWithoutExtract
     try { $al = Invoke-Pk $OldCopy @('accounts', 'list', '--json') -Cfg $tmpCfg } finally { Remove-Item -LiteralPath $tmpCfg -Force -ErrorAction SilentlyContinue }
+    $pv1 = Get-PolicyVersion $checkProg
+    if ($checkProg) {
+        Add-Check 'R.0h2' 'policy_version durch R.0h unveraendert (die temporaere Konfiguration liegt neben -Config, rc9 liest dieselbe policy.toml)' ($pv0 -gt 0 -and $pv0 -eq $pv1) ('vorher ' + $pv0 + ', nachher ' + $pv1)
+    }
     $aj = Get-Json $al.Out
     $known = @()
     if ($null -ne $aj -and $null -ne $aj.accounts) { $known = @(Get-Arr $aj.accounts | ForEach-Object { [string] $_.name }) }
@@ -2851,7 +2902,7 @@ function Invoke-Rueckweg {
         $script:KeepTasksOff = $true
         Stop-D18 'R.5 nicht in Ordnung; Aufgaben bleiben AUS (von Hand nach abnahme_D18.md Abschnitt 6 weiter)'
     }
-    Add-Info 'R.6' 'Fall: ohne Migration (A12: rc9 laesst den Vermerk draft_edited/<id> in meta liegen und fuehrt die nach moved nachgefuehrte UID wie jede abgelegte Kopie; ein von Gmail umgelegter grosser Entwurf kann unter rc9 wieder taken_over werden). Mit rc10 verschobene Kopien bleiben im Papierkorb, verworfene Entwuerfe bleiben abandoned (rc9 zeigt bei ihnen keinen closed_reason discarded). rc9 kennt kein Aufraeumen nach einer Aenderung: fruehere Kopien bleiben wieder liegen. Vermerke in meta (draft_copy_cleanup/, extract_retry/, extract_requeue/) bleiben liegen; ein Anhang, der auf einen Wiederholversuch wartet, bleibt pending und wird von rc9 ohne Wartezeit erneut versucht.'
+    Add-Info 'R.6' 'Fall: ohne Migration. Mit rc10 verschobene Kopien bleiben im Papierkorb, geschlossene Entwuerfe bleiben geschlossen. rc9 laesst den Vermerk draft_edited/<id> in meta liegen und fuehrt die nach moved nachgefuehrte UID wie jede abgelegte Kopie; es prueft neuere Kopien aber wieder ohne Inhaltsvergleich (ein von Gmail umgelegter grosser Entwurf kann wieder taken_over werden) und fragt die Policy beim Aufraeumen wieder mit len(remote_previous)+1 (ab 50 Ablagen eines Entwurfs keine Aufraeum-Aktion). Entwuerfe, die rc10 als weiterbearbeitet (taken_over) vermerkt hat, bleiben taken_over. [extract] ist entfernt: rc9 nimmt wieder das erste pdftotext im PATH.'
     [void] (Start-Tasks 'R.7' $OldVersion)
     $script:Restarted = $true
 }
@@ -2888,8 +2939,10 @@ Set-TaskPath
 # K5: Namen vor der ersten Protokollzeile bekannt machen.
 Register-TaskNames
 Register-AccountNames (@($Accounts) + @($SelfAccount) + @($RetryAccount))
-# W2: in Teil B ohne -Accounts alle Konten aus accounts list maskieren.
-if ($TeilB -and (Test-Path -LiteralPath $script:ExeFull -PathType Leaf)) {
+# W2: alle Konten aus accounts list maskieren, bevor die erste Zeile im
+# Protokoll steht (Nachbesserung 1: in jedem Modus; scheitert der Aufruf,
+# etwa mit rc9 und [extract], gelten die angegebenen Namen).
+if (Test-Path -LiteralPath $script:ExeFull -PathType Leaf) {
     try {
         $pre = Get-Json (Invoke-Pk $script:ExeFull @('accounts', 'list', '--json')).Out
         if ($null -ne $pre -and $null -ne $pre.accounts) { Register-AccountNames @(Get-Arr $pre.accounts | ForEach-Object { [string] $_.name }) }
@@ -2984,12 +3037,15 @@ try {
                     Stop-Tasks 'E.0a'
                     if ($script:NFail -gt $before) {
                         Add-Check 'E.0b' 'Aufgaben nach 4.1 nicht sauber angehalten: altes Programm NICHT zurueckgelegt, Aufgaben bleiben aus (von Hand nach abnahme_D18.md Abschnitt 6)' $false
+                        Write-TasksOff '4.1 scheiterte und die Aufgaben liessen sich danach nicht sauber anhalten (E.0b)'
                     } elseif (-not (Clear-DraftActions $script:ExeFull 'E.0d')) {
                         Add-Check 'E.1' 'Aktion der Herkunft draft_update/draft_discard bleibt offen: altes Programm NICHT zurueckgelegt, Aufgaben bleiben aus' $false
+                        Write-TasksOff '4.1 scheiterte und eine Aktion draft_update/draft_discard bleibt offen (rc9 kennt sie nicht)'
                     } elseif (Restore-Program $OldCopy 'E.0') {
                         [void] (Start-Tasks 'E.1' $OldVersion)
                     } else {
                         Add-Check 'E.1' 'Aufgaben angehalten, altes Programm liess sich nicht zuruecklegen (von Hand nach abnahme_D18.md Abschnitt 6)' $false
+                        Write-TasksOff '4.1 scheiterte und das alte Programm liess sich nicht zuruecklegen'
                     }
                 } catch { Add-Check 'E.1' ('Rueckweg nach 4.1: ' + $_.Exception.Message) $false }
             }
