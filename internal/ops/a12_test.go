@@ -133,3 +133,12 @@ func TestA12AttachmentsRetry(t *testing.T) {
 		}
 	}
 }
+
+// Nachbesserung 1, W2: Text für eine Kopie, die der Nachlauf nie aufräumt.
+func TestA12N1RemoteNoteKept(t *testing.T) {
+	d := store.Draft{Status: string(drafts.StatusReady), RemoteState: drafts.RemotePushed, RemoteUID: 9}
+	n := remoteNoteWith(d, []int64{3}, false, []drafts.PreviousCopy{{UID: 3, State: drafts.PrevKept}})
+	if !strings.Contains(n, "uid 3 stays in the Drafts folder; only the human removes it") || strings.Contains(n, "goes to the trash") {
+		t.Fatalf("note = %q", n)
+	}
+}

@@ -816,7 +816,10 @@ func printDoctor(w io.Writer, r DoctorReport) {
 		if p.Detail != "" && p.Probe != extract.ProbeOK {
 			check += ": " + p.Detail
 		}
-		fmt.Fprintf(w, "pdftotext: %s (%s; %s; check: %s)\n", p.Path, src, ver, check)
+		// Nachbesserung 1 zu A12: Version und Detail stammen aus der Ausgabe
+		// des PDF-Programms (fremder Text) und gehen nur gefiltert ans
+		// Terminal.
+		fmt.Fprintf(w, "pdftotext: %s (%s; %s; check: %s)\n", termLine(p.Path), src, termLine(ver), termLine(check))
 	}
 	if r.Database == "ok" {
 		fmt.Fprintf(w, "search:    %d messages waiting for the index (index version %d)\n", r.IndexPending, r.FTSVersion)
@@ -865,13 +868,13 @@ func printDoctor(w io.Writer, r DoctorReport) {
 	if len(r.Warnings) > 0 {
 		fmt.Fprintln(w, "warnings:")
 		for _, x := range r.Warnings {
-			fmt.Fprintln(w, "  - "+strings.TrimSpace(x))
+			fmt.Fprintln(w, "  - "+termLine(strings.TrimSpace(x)))
 		}
 	}
 	if len(r.Notes) > 0 {
 		fmt.Fprintln(w, "notes:")
 		for _, x := range r.Notes {
-			fmt.Fprintln(w, "  - "+strings.TrimSpace(x))
+			fmt.Fprintln(w, "  - "+termLine(strings.TrimSpace(x)))
 		}
 	}
 }

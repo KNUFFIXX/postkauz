@@ -93,7 +93,7 @@ func (s *SQLite) GivenUpCopies(ctx context.Context, accountID int64, maxAttempts
 	var out []int64
 	for _, c := range list {
 		for _, p := range c.prev {
-			if !exhausted[RemoteCopy{MailboxID: p.MailboxID, UIDValidity: p.UIDValidity, UID: p.UID}] {
+			if !ValidUID(p.UID) || !exhausted[RemoteCopy{MailboxID: p.MailboxID, UIDValidity: p.UIDValidity, UID: p.UID}] {
 				continue
 			}
 			sc, _, ok, err := s.CopyAt(ctx, p.MailboxID, uint32(p.UID))

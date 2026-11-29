@@ -151,11 +151,24 @@ func TestBridgeStatelessJSON(t *testing.T) {
 	echo(t, cs, "Grüße über die Brücke")
 	// Protokollversion nach initialize in jeder weiteren Anfrage.
 	ver := cs.InitializeResult().ProtocolVersion
-	var withVersion int
-	for _, h := range s.seen() {
-		if h.Get("Mcp-Protocol-Version") == ver {
-			withVersion++
+	// Nachbesserung 1 zu A12: Benachrichtigungen (notifications/initialized)
+	// schickt die Brücke über eine eigene Warteschlange, unabhängig von den
+	// Aufrufen; unter Last kommt ihr POST erst nach der Antwort von
+	// tools/call beim Server an. Deshalb auf die drei Anfragen warten statt
+	// eine Reihenfolge anzunehmen (vorher etwa 1 von 50 Läufen rot).
+	count := func() (n int) {
+		for _, h := range s.seen() {
+			if h.Get("Mcp-Protocol-Version") == ver {
+				n++
+			}
 		}
+		return n
+	}
+	withVersion := count()
+	for deadline := time.Now().Add(5 * time.Second); withVersion < 3 && time.Now().Before(deadline); withVersion = count() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	for _, h := range s.seen() {
 		if h.Get("Mcp-Session-Id") != "" {
 			t.Errorf("stateless server, but a session id was sent")
 		}

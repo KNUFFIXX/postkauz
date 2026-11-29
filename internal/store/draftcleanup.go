@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -132,7 +133,10 @@ func parseCleanupKey(key string) (RemoteCopy, bool) {
 	mb, err1 := strconv.ParseInt(parts[0], 10, 64)
 	uv, err2 := strconv.ParseUint(parts[1], 10, 32)
 	uid, err3 := strconv.ParseInt(parts[2], 10, 64)
-	if err1 != nil || err2 != nil || err3 != nil {
+	// Nachbesserung 1 zu A12 (CodeQL): eine UID außerhalb 1…MaxUint32 ist
+	// kein gültiger Eintrag (wie ein fehlender; die Aufrufer wandeln sie in
+	// uint32).
+	if err1 != nil || err2 != nil || err3 != nil || mb <= 0 || !ValidUID(uid) {
 		return RemoteCopy{}, false
 	}
 	return RemoteCopy{MailboxID: mb, UIDValidity: uint32(uv), UID: uid}, true
@@ -374,7 +378,7 @@ func (s *SQLite) HeldCopies(ctx context.Context, closedSince time.Time) (open, r
 		if closed {
 			set = recent
 		}
-		if mb > 0 && uid > 0 {
+		if mb > 0 && ValidUID(uid) && uv >= 0 && uv <= math.MaxUint32 {
 			set[RemoteCopy{MailboxID: mb, UIDValidity: uint32(uv), UID: uid}] = true
 		}
 		var list []RemoteCopy
@@ -386,3 +390,7 @@ func (s *SQLite) HeldCopies(ctx context.Context, closedSince time.Time) (open, r
 	}
 	return open, recent, rows.Err()
 }
+
+// ValidUID meldet, ob u als IMAP-UID taugt (1…MaxUint32); nur dann darf
+// ein Aufrufer u in uint32 wandeln (Nachbesserung 1 zu A12, CodeQL).
+func ValidUID(u int64) bool { return u >= 1 && u <= math.MaxUint32 }

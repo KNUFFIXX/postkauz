@@ -214,8 +214,14 @@ func (x *Extractor) Version(ctx context.Context) string {
 	cmd := exec.CommandContext(ctx, tool, "-v")
 	cmd.Env = baseEnv()
 	procattr.Prepare(cmd)
-	out, _ := cmd.CombinedOutput()
-	return firstLine(string(out))
+	// Nachbesserung 1 zu A12: Ausgabe begrenzt (4 KB) und WaitDelay wie
+	// beim Textauszug; ein Programm, das viel schreibt oder seine Rohre
+	// offen hält, hält doctor nicht auf.
+	out := &limitedBuffer{max: 4096}
+	cmd.Stdout, cmd.Stderr = out, out
+	cmd.WaitDelay = 2 * time.Second
+	_ = cmd.Run()
+	return firstLine(out.buf.String())
 }
 
 // ConfigOptions übersetzt [extract] pdftotext in Options: "" = erstes

@@ -5,6 +5,7 @@ package extract
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -39,4 +40,21 @@ func TestA12ClassifyAfterStart(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
+}
+
+// Nachbesserung 1 zu A12: Version liest höchstens 4 KB und wartet nicht auf
+// Rohre, die ein Kindprozess offen hält.
+func TestA12N1VersionBounded(t *testing.T) {
+	dir := t.TempDir()
+	tool := dir + "/pdftotext"
+	body := "#!/bin/sh\nhead -c 100000 /dev/zero | tr '\\0' x\nsleep 30 &\nexit 0\n"
+	if err := os.WriteFile(tool, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	x := New(Options{PDFToText: tool, PDFConfigured: true})
+	start := time.Now()
+	v := x.Version(context.Background())
+	if len(v) > 200 || time.Since(start) > 8*time.Second {
+		t.Fatalf("version %d bytes after %s", len(v), time.Since(start))
+	}
 }

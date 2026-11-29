@@ -124,7 +124,7 @@ func classifyCopy(x *store.DraftTx, d store.Draft, inDrafts map[int64]bool, rc s
 // classifyAt ist classifyCopy ohne Umzug: die Kopie genau unter Ordner,
 // UID und UIDVALIDITY.
 func classifyAt(x *store.DraftTx, inDrafts map[int64]bool, rc store.RemoteCopy) (copyClass, store.ServerCopy, error) {
-	if rc.MailboxID <= 0 || rc.UID <= 0 || rc.UIDValidity == 0 || rc.ContentHash == "" {
+	if rc.MailboxID <= 0 || !store.ValidUID(rc.UID) || rc.UIDValidity == 0 || rc.ContentHash == "" {
 		return copyInvalid, store.ServerCopy{}, nil
 	}
 	if !inDrafts[rc.MailboxID] {
@@ -187,6 +187,16 @@ type copySet struct {
 }
 
 func (cs *copySet) add(rc store.RemoteCopy, c store.ServerCopy) {
+	// Nachbesserung 1 zu A12: Nach einem Umzug können zwei Einträge aus
+	// remote_previous auf dieselbe Kopie zeigen, und zwei UIDs derselben
+	// lokalen Nachricht im selben Ordner verletzten den PRIMARY KEY von
+	// action_targets (action_id, message_id, mailbox_id). Jedes Ziel nur
+	// einmal.
+	for _, t := range cs.targets {
+		if (t.MessageID == c.MessageID && t.MailboxID == c.MailboxID) || (t.MailboxID == c.MailboxID && t.UID == c.UID) {
+			return
+		}
+	}
 	cs.targets = append(cs.targets, store.ActionTarget{MessageID: c.MessageID, MailboxID: c.MailboxID, UID: c.UID,
 		UIDValidity: c.UIDValidity, Mailbox: c.Mailbox, Role: c.Role})
 	cs.ids = append(cs.ids, c.MessageID)
@@ -311,29 +321,34 @@ func (s *Service) countTargets(ctx context.Context, d store.Draft, list, except 
 // PolicyTargets liefert lesend die Zahl der Kopien, die drafts.supersede
 // (op OpSupersede, der alte Entwurf) bzw. drafts.discard (OpDiscard) in den
 // Papierkorb legen würden (A12 Teil 2 (a); vorher 1+len(remote_previous)).
-// Lehnte der Aufruf ohnehin ab (Kopie fehlt, geändert, laufende Ablage),
-// bleibt es bei der Schätzung von vorher, damit die Policy die Gründe in
-// derselben Reihenfolge nennt (bei discard: 0 ohne Ziel, eine laufende
-// Ablage zählt als Ziel).
+//
+// Nachbesserung 1, W1: Lehnt der Aufruf ohnehin ab (laufende Ablage, Kopie
+// nicht abgelegt oder übernommen, ownCopiesFor lehnt ab: copy_not_mirrored,
+// copy_missing, copy_changed …), liefert sie die Zahl, die keine
+// Mengen-Bestätigung auslöst (discard 0, supersede 1): Sonst bekäme ein
+// Entwurf mit mehr als [move] bulk_confirm_threshold früheren Kopien
+// confirm_count_required, das discard und supersede nie erfüllen können,
+// statt des eigentlichen Grundes aus dem Handler. supersede bleibt bei
+// mindestens 1, damit [delete] agent_may = none es weiter verbietet.
 func (s *Service) PolicyTargets(ctx context.Context, draftID int64, op string) (int, error) {
 	d, err := s.Store.Draft(ctx, draftID)
 	if err != nil {
 		return 0, err
 	}
-	estimate := 1 + len(d.RemotePrevious)
+	floor := 1
 	if op == OpDiscard {
-		estimate = DiscardTargets(d)
-		if estimate == 0 || d.PushAttempt != nil || d.RemoteState != RemotePushed {
-			return estimate, nil
-		}
+		floor = 0
 	}
-	n := estimate
+	if d.PushAttempt != nil || d.RemoteState != RemotePushed || Status(d.Status).Closed() {
+		return floor, nil
+	}
+	n := floor
 	err = s.Store.DraftTx(ctx, func(x *store.DraftTx) error {
 		cs, err := ownCopiesFor(x, d)
 		if err != nil {
-			return nil // abgelehnt: Schätzung
+			return nil // abgelehnt: der Handler nennt den Grund
 		}
-		n = len(cs.targets)
+		n = max(len(cs.targets), floor)
 		return nil
 	})
 	return n, err
@@ -611,6 +626,9 @@ func (s *Service) sweepCleanupCounts(ctx context.Context, now time.Time) error {
 // nicht mehr führt (unter Ordner und UID fehlt sie, UIDVALIDITY gleich und
 // UID unter UIDNEXT, oder die UIDVALIDITY ist eine andere).
 func (s *Service) copyGoneFromMirror(ctx context.Context, rc store.RemoteCopy) (bool, error) {
+	if !store.ValidUID(rc.UID) {
+		return true, nil // kein gültiger Eintrag: wie eine fehlende Kopie
+	}
 	c, _, ok, err := s.Store.CopyAt(ctx, rc.MailboxID, uint32(rc.UID))
 	if err != nil {
 		return false, err
@@ -710,6 +728,10 @@ const (
 	PrevChanged = "changed"
 	// PrevNotMirrored: der Spiegel kennt die UID noch nicht.
 	PrevNotMirrored = "not_mirrored"
+	// PrevKept (Nachbesserung 1, W2): eigene, unveränderte Kopie, die der
+	// Nachlauf bei diesem Entwurf nie aufräumt (updateCleanupApplies
+	// falsch: Status ready, zuletzt von jemand anderem geändert, geplant).
+	PrevKept = "kept"
 )
 
 // PreviousCopy ist der Stand einer früheren Kopie.
@@ -751,6 +773,12 @@ func (s *Service) PreviousCopyStates(ctx context.Context, d store.Draft) ([]Prev
 		if err != nil {
 			return err
 		}
+		// Nachbesserung 1, W2: Räumt der Nachlauf diesen Entwurf gar nicht
+		// auf, heißt eine eigene Kopie nicht „goes to the trash“.
+		applies, err := updateCleanupApplies(x, d)
+		if err != nil {
+			return err
+		}
 		seen := []store.RemoteCopy{currentCopy(d)}
 		for _, rc := range d.RemotePrevious {
 			dup := false
@@ -774,7 +802,9 @@ func (s *Service) PreviousCopyStates(ctx context.Context, d store.Draft) ([]Prev
 				pc.State, pc.ActionID = PrevQueued, waiting(rc.MailboxID, rc.UID)
 			case copyOwn:
 				pc.State = PrevPending
-				if n, ok, err := x.CleanupCountOf(rc); err != nil {
+				if !applies {
+					pc.State = PrevKept
+				} else if n, ok, err := x.CleanupCountOf(rc); err != nil {
 					return err
 				} else if ok && n.N >= CleanupMaxAttempts {
 					pc.State = PrevGivenUp

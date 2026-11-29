@@ -263,6 +263,10 @@ func previousNotes(prev []drafts.PreviousCopy) string {
 			s = "changed in the mail client; only the human removes it"
 		case drafts.PrevNotMirrored:
 			s = "not mirrored yet"
+		case drafts.PrevKept:
+			// Nachbesserung 1, W2: approved (ready), last changed by someone
+			// else or scheduled: the retry never removes it.
+			s = "stays in the Drafts folder; only the human removes it (draft cleanup)"
 		default:
 			continue
 		}
@@ -295,7 +299,7 @@ func (o *draftOps) earlierInDrafts(ctx context.Context, d store.Draft) ([]int64,
 	}
 	var out []int64
 	for _, p := range d.RemotePrevious {
-		if p.UID <= 0 || !inDrafts[p.MailboxID] || slices.Contains(out, p.UID) {
+		if !store.ValidUID(p.UID) || !inDrafts[p.MailboxID] || slices.Contains(out, p.UID) {
 			continue
 		}
 		c, _, ok, err := o.svc.Store.CopyAt(ctx, p.MailboxID, uint32(p.UID))
