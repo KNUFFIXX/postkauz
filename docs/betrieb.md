@@ -230,7 +230,7 @@ Gut zu wissen (V8, Betreiber 28.10.2026): In Ordner mit Rolle Spam (`junk`), Ent
 2. **Keine offene Aktion der Herkunft `draft_update` oder `draft_discard`.** rc8 kennt diese Herkünfte nicht und behandelte eine solche Aktion wie eine gewöhnliche Papierkorb-Aktion ohne die Grenze „nur Entwürfe-Ordner“. Deshalb **nach** dem Anhalten der Aufgaben und **vor** dem Tausch mit dem **neuen** Programm (nur es zeigt `source`) prüfen:
 
    ```powershell
-   C:\PostKauz\postkauz.exe action list --state queued,running,requested --json --data-dir C:\PostKauz\data
+   <Programmordner>\postkauz.exe action list --state queued,running,requested --json --data-dir <Datenordner> --config <Datenordner>\config.toml
    ```
 
    Für jede genannte Aktion `action show <id> --json`: Steht `"source": "draft_update"` oder `"source": "draft_discard"` darin, je Konto einmal `postkauz sync -a <konto>` mit dem neuen Programm laufen lassen (führt die Aktion aus) und erneut prüfen. Bleibt eine solche Aktion offen, den Rückweg abbrechen und das neue Programm weiterlaufen lassen. Das Abnahmeskript D17 macht das im Modus `-Rueckweg` selbst ([abnahme_D17.md](abnahme_D17.md)).
@@ -252,8 +252,8 @@ Gut zu wissen (V8, Betreiber 28.10.2026): In Ordner mit Rolle Spam (`junk`), Ent
 4. **Endgültig gescheiterte Anhänge erneut extrahieren** (etwa die vier aus D17): Konto und lokale Nachrichten-ID aus `doctor` (Zeile `notes:`) bzw. `attach list <id>`, dann
 
    ```powershell
-   C:\PostKauz\postkauz.exe attach retry -a <konto> --message <nachricht-id> --dry-run
-   C:\PostKauz\postkauz.exe attach retry -a <konto> --message <nachricht-id>
+   <Programmordner>\postkauz.exe attach retry -a <konto> --message <nachricht-id> --dry-run --data-dir <Datenordner> --config <Datenordner>\config.toml
+   <Programmordner>\postkauz.exe attach retry -a <konto> --message <nachricht-id> --data-dir <Datenordner> --config <Datenordner>\config.toml
    ```
 
    Nach dem nächsten Lauf zeigt `attach list <nachricht-id>` `ok`, `attach text <anhang-id>` den Text. Mit `--all-failed` alle gescheiterten des Kontos.
@@ -278,6 +278,16 @@ postkauz.exe doctor --data-dir <Datenordner> --config <Datenordner>\config.toml
 1. **0.3.0-rc10 braucht für große Entwürfe wieder `[imap] command_timeout` von etwa 3 min** (`command_timeout = "3m"` im Abschnitt `[imap]`), sonst legt es Entwürfe ab etwa 10 MB nie ab.
 2. Wie 1.7c: keine offene Aktion der Herkunft `draft_update` oder `draft_discard` (die Herkünfte kennt jedes Programm ab 0.3.0-rc9).
 3. Den Vermerk eines gescheiterten Ablageversuchs (`failed_at`, `failure` im JSON von `push_attempt`) überliest 0.3.0-rc10; es sagt dann wieder „being stored …“.
+4. **Gehaltene Entwürfe** (Vorlagedatum, Teil 1): 0.3.0-rc10 kennt `draft_hold/…` nicht und legt sie beim ersten Lauf ab, also zu früh (nicht gefährlich: es sendet nichts). Vorher die Zahl nennen (`doctor --json`, je Konto `drafts_held`); wer das vermeiden will, hebt das Halten vorher auf oder wartet bis nach dem Datum. Den Vermerk lässt rc10 liegen; nach dem nächsten Tausch vorwärts gilt er an einem inzwischen abgelegten Entwurf nicht mehr und wird beim nächsten Schreiben gelöscht.
+5. **Zurückgeholte Kopien** (Teil 3): 0.3.0-rc10 kennt `draft_restored/…` nicht und legt eine vom Menschen zurückgeholte frühere Kopie eines offenen Entwurfs wieder in den Papierkorb (wie vor A13, Befund B6); den Vermerk lässt es liegen. Zahl vorher: `doctor --json`, je Konto `draft_copies_restored`.
+6. `has_photos`, `has:photo`, `thread_in_trash`, `restored_copy_uids`, `remote: held` gibt es unter rc10 nicht (Agenten bekommen dann `has:` als Eingabefehler).
+
+Beispiele (Platzhalter; Pfade wie bei der eigenen Installation):
+
+```powershell
+<Programmordner>\postkauz.exe doctor --json --data-dir <Datenordner> --config <Datenordner>\config.toml
+<Programmordner>\postkauz.exe draft list --data-dir <Datenordner> --config <Datenordner>\config.toml
+```
 
 ### 1.8 Zusammenspiel mit dem Audit-Export
 
