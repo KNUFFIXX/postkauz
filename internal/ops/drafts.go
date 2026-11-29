@@ -166,6 +166,23 @@ func remoteNoteFor(d store.Draft, earlier []int64, keep bool) string {
 // gespiegelt, sagt remote_note das je Kopie. prev nil: Text wie bis
 // 0.3.0-rc9 (auch mit [draft] previous_copies = "keep").
 func remoteNoteWith(d store.Draft, earlier []int64, keep bool, prev []drafts.PreviousCopy) string {
+	return remoteNoteInfo(d, noteInfo{earlier: earlier, keep: keep, prev: prev})
+}
+
+// noteInfo sind die Angaben zu remote_note, die nicht am Entwurf stehen.
+type noteInfo struct {
+	earlier []int64
+	keep    bool
+	prev    []drafts.PreviousCopy
+	// noCleanup (A13 Teil 0 (c), N8): Der Nachlauf räumt die bisherige
+	// Kopie nach der nächsten Ablage nicht auf (drafts.CleanupAfterStore
+	// falsch); remote_note im Stand pending sagt dann den Satz von kept.
+	noCleanup bool
+}
+
+// remoteNoteInfo ist remote_note mit allen Angaben aus noteInfo.
+func remoteNoteInfo(d store.Draft, in noteInfo) string {
+	earlier, keep, prev := in.earlier, in.keep, in.prev
 	if d.PushNote == drafts.PushNotePushedAfterClose {
 		if d.RemoteUID > 0 {
 			return fmt.Sprintf("a copy (uid %d) reached the Drafts folder just after the draft was closed; it stays there, "+
@@ -198,6 +215,11 @@ func remoteNoteWith(d store.Draft, earlier []int64, keep bool, prev []drafts.Pre
 				"a running sync --watch does that, otherwise the next sync); "
 			if keep {
 				return head + prev + " stays in the Drafts folder, nothing is deleted ([draft] previous_copies = \"keep\")"
+			}
+			if in.noCleanup {
+				// A13 Teil 0 (c), N8: approved, last changed by someone else
+				// or scheduled: the retry never removes it (state kept).
+				return head + prev + " stays in the Drafts folder; only the human removes it (draft cleanup)"
 			}
 			// A11 Teil 1 (c): Die frühere Kopie geht in den Papierkorb,
 			// sobald die neue abgelegt ist (nur eine eigene, unveränderte).
@@ -326,7 +348,15 @@ func (o *draftOps) noteFor(ctx context.Context, d store.Draft) (string, []int64,
 			return "", nil, err
 		}
 	}
-	return remoteNoteWith(d, earlier, keep, prev), earlier, nil
+	in := noteInfo{earlier: earlier, keep: keep, prev: prev}
+	if !keep && o.svc != nil && d.RemoteState == drafts.RemotePending && d.PushedContentHash != "" && !drafts.Status(d.Status).Closed() {
+		ok, err := o.svc.CleanupAfterStore(ctx, d)
+		if err != nil {
+			return "", nil, err
+		}
+		in.noCleanup = !ok
+	}
+	return remoteNoteInfo(d, in), earlier, nil
 }
 
 // draftOps hält die Abhängigkeiten der Entwurfsoperationen.

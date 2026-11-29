@@ -374,12 +374,22 @@ func (s *Service) cleanupDenied(ctx context.Context, keyID string, copies int) (
 // nicht geplant, und die letzte Inhaltsänderung stammt von dem, der ihn
 // angelegt hat.
 func updateCleanupApplies(x *store.DraftTx, d store.Draft) (bool, error) {
+	if d.RemoteState != RemotePushed {
+		return false, nil
+	}
+	return cleanupEligible(x, d)
+}
+
+// cleanupEligible sind die Bedingungen von updateCleanupApplies ohne die
+// Prüfung remote_state = pushed (A13 Teil 0 (c), N8): Status draft oder
+// pending_approval, zuletzt vom Anleger geändert, nicht geplant.
+func cleanupEligible(x *store.DraftTx, d store.Draft) (bool, error) {
 	switch Status(d.Status) {
 	case StatusDraft, StatusPendingApproval:
 	default:
 		return false, nil
 	}
-	if d.RemoteState != RemotePushed || updatedBy(d) != d.CreatedBy || d.CreatedBy == "" {
+	if updatedBy(d) != d.CreatedBy || d.CreatedBy == "" {
 		return false, nil
 	}
 	sc, ok, err := x.ScheduledOf(d.ID)
@@ -387,6 +397,20 @@ func updateCleanupApplies(x *store.DraftTx, d store.Draft) (bool, error) {
 		return false, err
 	}
 	return !ScheduledActive(sc, ok), nil
+}
+
+// CleanupAfterStore meldet für remote_note im Stand pending, ob der
+// Nachlauf die bisherige Kopie nach der nächsten Ablage in den Papierkorb
+// legen würde (A13 Teil 0 (c), N8): updateCleanupApplies ohne die Prüfung
+// remote_state = pushed, die im Stand pending immer falsch ist.
+func (s *Service) CleanupAfterStore(ctx context.Context, d store.Draft) (bool, error) {
+	var ok bool
+	err := s.Store.DraftTx(ctx, func(x *store.DraftTx) error {
+		var err error
+		ok, err = cleanupEligible(x, d)
+		return err
+	})
+	return ok, err
 }
 
 // cleanupAfterPush legt nach dem Vermerk einer neuen, aktuellen Kopie in

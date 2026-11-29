@@ -58,3 +58,21 @@ func TestA12N1VersionBounded(t *testing.T) {
 		t.Fatalf("version %d bytes after %s", len(v), time.Since(start))
 	}
 }
+
+// A13 Teil 0 (c), B10: Endet die Ausgabe von „-v“ auf „\r\n“ (Windows),
+// steht in der Version kein „\r“ (doctor --json pdftotext.version).
+func TestA13VersionWithoutCR(t *testing.T) {
+	dir := t.TempDir()
+	tool := dir + "/pdftotext"
+	body := "#!/bin/sh\nprintf 'pdftotext version 24.02.0\\r\\nCopyright 2005-2024 The Poppler Developers\\r\\n' >&2\nexit 99\n"
+	if err := os.WriteFile(tool, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	x := New(Options{PDFToText: tool, PDFConfigured: true})
+	if v := x.Version(context.Background()); v != "pdftotext version 24.02.0" {
+		t.Fatalf("version = %q", v)
+	}
+	if got := firstLine("  a b \r\n c\r\n"); got != "a b" {
+		t.Fatalf("firstLine = %q", got)
+	}
+}

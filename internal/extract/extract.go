@@ -409,10 +409,13 @@ func (x *Extractor) run(ctx context.Context, name string, args, env []string, in
 	return Result{Text: out.buf.String()}, nil
 }
 
+// firstLine liefert die erste Zeile ohne Leerraum an den Enden. Erneut
+// getrimmt nach dem Schnitt (A13 Teil 0 (c), B10): Unter Windows endet die
+// Zeile auf „\r\n“, sonst bliebe „\r“ stehen (doctor pdftotext.version).
 func firstLine(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
+		s = strings.TrimSpace(s[:i])
 	}
 	if len(s) > 200 {
 		s = s[:200]

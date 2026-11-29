@@ -207,21 +207,3 @@ func liveCopyCheck(x *store.DraftTx, d store.Draft) error {
 	}
 	return nil
 }
-
-// DiscardTargets schätzt für die Policy vor dem Aufruf, ob drafts.discard
-// eine Papierkorb-Aktion anlegen würde, und mit wie vielen Zielen höchstens
-// (A11 Teil 2: [delete] agent_may = none verbietet discard nur, wenn es ein
-// Ziel gäbe). 0: keine Aktion (nie abgelegt, Kopie fehlt, abgeschlossen).
-func DiscardTargets(d store.Draft) int {
-	if Status(d.Status).Closed() || d.RemoteState == RemoteMissing {
-		return 0
-	}
-	if d.RemoteUID <= 0 && len(d.RemotePrevious) == 0 && d.PushAttempt == nil {
-		return 0
-	}
-	n := len(d.RemotePrevious)
-	if d.RemoteUID > 0 {
-		n++
-	}
-	return max(n, 1)
-}
