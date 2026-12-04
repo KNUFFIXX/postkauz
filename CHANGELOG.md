@@ -13,6 +13,7 @@ Auftrag A14 (04.12.2026, Zweig `claude/exciting-turing-a2k564`, Basis `main` `9a
 #### Added
 
 - **Hinweis `similar_sent`** (Teil 1 (e)): `drafts.create` und `drafts.update` mit geändertem Inhalt nennen in `warnings` eine in den letzten 24 Stunden gesendete Nachricht mit denselben Empfängern, demselben Betreff und fast demselben Text (lokale ID und Zeit). Nur ein Hinweis.
+- **`sent_detected_by` in `drafts.get`** (Teil 2 (a)): Bei `sent_by_human` steht der Weg der Erkennung (`message_id`, `fallback`, `thread`, `subject`, `scheduled`) oder `mark_sent`, gelesen aus dem Audit; `draft show` nennt ihn in der Zeile `closed:`.
 
 #### Fixed
 

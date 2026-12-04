@@ -10,6 +10,7 @@ import (
 	"time"
 	_ "time/tzdata" // Europe/Berlin auch ohne Zeitzonendaten des Systems
 
+	"github.com/KNUFFIXX/postkauz/internal/audit"
 	"github.com/KNUFFIXX/postkauz/internal/drafts"
 	"github.com/KNUFFIXX/postkauz/internal/store"
 )
@@ -190,5 +191,43 @@ func TestA14SimilarSentReply(t *testing.T) {
 	out := e.must(t, assistant, "drafts.create", map[string]any{"kind": "reply", "in_reply_to": orig, "body_markdown": a14Text}).(DraftsWriteOutput)
 	if w := a14Similar(out.Warnings); !strings.Contains(w, "(message "+strconv.FormatInt(sent, 10)+")") {
 		t.Fatalf("warnings = %q", out.Warnings)
+	}
+}
+
+// A14 Teil 2 (a): drafts.get nennt sent_detected_by, je Weg aus dem Audit;
+// mark_sent über den Executor (der Mensch an der CLI); ohne Eintrag im
+// Audit fehlt das Feld.
+func TestA14SentDetectedBy(t *testing.T) {
+	e := newHoldEnv(t)
+	ctx := context.Background()
+	for _, way := range []string{drafts.DetectMessageID, drafts.DetectFallback, drafts.DetectThread, drafts.DetectSubject, drafts.DetectScheduled, ""} {
+		out := e.create(t, assistant, map[string]any{"subject": "Weg " + way})
+		closed := e.clock.Add(time.Minute)
+		e.exec(t, `UPDATE drafts SET status = 'sent_by_human', closed_at = ?, sent_message_id = 1 WHERE id = ?`, closed.UnixMilli(), out.DraftID)
+		if way != "" {
+			if err := e.st.DraftTx(ctx, func(x *store.DraftTx) error {
+				_, err := x.AppendAudit(audit.Event{TS: closed, ActorType: audit.ActorSystem, KeyID: "system", Operation: drafts.OpSentDetected,
+					ParamsRedacted: json.RawMessage(`{}`), Targets: []string{"draft:" + strconv.FormatInt(out.DraftID, 10)},
+					Result: audit.ResultOK, Reason: way})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		g := e.must(t, assistant, "drafts.get", map[string]any{"draft_id": out.DraftID}).(DraftDetail)
+		if g.SentDetectedBy != way {
+			t.Fatalf("way %q: sent_detected_by = %q", way, g.SentDetectedBy)
+		}
+	}
+	out := e.create(t, assistant, map[string]any{"subject": "Von Hand"})
+	e.must(t, humanCLI, "drafts.mark_sent", map[string]any{"draft_id": out.DraftID})
+	g := e.must(t, assistant, "drafts.get", map[string]any{"draft_id": out.DraftID}).(DraftDetail)
+	if g.Status != "sent_by_human" || g.SentDetectedBy != SentByMarkSent {
+		t.Fatalf("mark_sent: %s %q", g.Status, g.SentDetectedBy)
+	}
+	// Offener Entwurf: kein Feld.
+	open := e.create(t, assistant, map[string]any{"subject": "Offen"})
+	if g := e.must(t, assistant, "drafts.get", map[string]any{"draft_id": open.DraftID}).(DraftDetail); g.SentDetectedBy != "" {
+		t.Fatalf("open draft: %q", g.SentDetectedBy)
 	}
 }

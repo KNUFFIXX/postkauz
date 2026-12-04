@@ -640,17 +640,18 @@ func (s *SQLite) DraftClosedBy(ctx context.Context, draftID int64, closedAt time
 
 // DraftSentBy liefert den Audit-Eintrag drafts.sent_detected, mit dem das
 // System den Entwurf draftID zum Zeitpunkt closedAt als gesendet erkannt
-// hat (A09 Teil 1: Parameter recipients_added beim Weg über den Verlauf);
-// ohne Migration, gesucht wie DraftClosedBy in ±1 s über den Index
-// audit_events_ts. ok false: anders geschlossen oder schon aus dem Audit
-// rotiert.
+// hat (A09 Teil 1: Parameter recipients_added beim Weg über den Verlauf),
+// seit A14 Teil 2 (a) auch drafts.mark_sent (der Mensch an der CLI; Grund
+// im Eintrag leer, Operation entscheidet); ohne Migration, gesucht wie
+// DraftClosedBy in ±1 s über den Index audit_events_ts. ok false: anders
+// geschlossen oder schon aus dem Audit rotiert.
 func (s *SQLite) DraftSentBy(ctx context.Context, draftID int64, closedAt time.Time) (ev DraftCloseEvent, ok bool, err error) {
 	if closedAt.IsZero() {
 		return ev, false, nil
 	}
 	var params string
 	err = s.db.QueryRowContext(ctx, `SELECT operation, COALESCE(reason, ''), params_redacted FROM audit_events WHERE ts BETWEEN ? AND ?
-		AND operation = 'drafts.sent_detected' AND result = 'ok'
+		AND operation IN ('drafts.sent_detected', 'drafts.mark_sent') AND result = 'ok' AND dry_run = 0
 		AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(audit_events.targets) THEN audit_events.targets ELSE '[]' END)
 		WHERE value = ?)
 		ORDER BY id DESC LIMIT 1`,

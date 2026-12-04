@@ -45,3 +45,24 @@ func TestA09CLIShowsSupersedeNotMoved(t *testing.T) {
 		t.Fatalf("draft show:\n%s", s)
 	}
 }
+
+// A14 Teil 2 (a): draft show nennt den Erkennungsweg.
+func TestA14CLIShowsSentDetectedBy(t *testing.T) {
+	var b bytes.Buffer
+	d := ops.DraftDetail{DraftID: 7, Kind: "new", Account: "demo", Status: "sent_by_human", Remote: "pushed",
+		ClosedAt: "2026-12-01T10:00:00Z", SentDetectedBy: "fallback"}
+	if err := renderDraftShow(&b, d); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "closed:      2026-12-01T10:00:00Z, sent (detected by fallback)\n") {
+		t.Fatalf("draft show:\n%s", b.String())
+	}
+	b.Reset()
+	d.SentDetectedBy, d.ClosedNote = ops.SentByMarkSent, ""
+	if err := renderDraftShow(&b, d); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "closed:      2026-12-01T10:00:00Z, sent (marked by the human)\n") {
+		t.Fatalf("draft show:\n%s", b.String())
+	}
+}

@@ -1774,6 +1774,11 @@ type DraftDetail struct {
 	UpdatedAt        string  `json:"updated_at"`
 	ClosedAt         string  `json:"closed_at,omitempty"`
 	SentMessageID    int64   `json:"sent_message_id,omitempty"`
+	// SentDetectedBy (A14 Teil 2 (a)): über welchen Weg der Entwurf als
+	// gesendet gilt (message_id, fallback, thread, subject, scheduled;
+	// mark_sent: der Mensch an der CLI); fehlt, wenn er nicht gesendet ist
+	// oder das Audit den Eintrag nicht mehr hat.
+	SentDetectedBy string `json:"sent_detected_by,omitempty"`
 	// ClosedReason: warum das System den Entwurf geschlossen hat, soweit
 	// ohne Migration bekannt; "replaced" (A06 Teil 4): eine eigene Antwort
 	// im Verlauf hat ihn ersetzt (abandoned), ReplacedByMessageID ist ihre
@@ -1868,6 +1873,7 @@ func DraftsGet(d Deps) Operation {
     "preview_hash": {"type": "string"}, "created_by": {"type": "string"},
     "created_at": {"type": "string", "format": "date-time"}, "updated_at": {"type": "string", "format": "date-time"},
     "closed_at": {"type": "string", "format": "date-time"}, "sent_message_id": {"type": "integer"},
+    "sent_detected_by": {"type": "string", "enum": ["message_id", "fallback", "thread", "subject", "scheduled", "mark_sent"], "description": "how the draft came to count as sent (way of the sync, or mark_sent by the human); missing if not sent or no longer in the audit log"},
     "closed_reason": {"type": "string", "enum": ["replaced", "copy_gone", "superseded_by_draft", "discarded"], "description": "why the draft was closed: replaced = an own reply in the thread replaced it (status abandoned, its text was not sent); copy_gone = its copy was gone from the Drafts folder for longer than [draft] copy_gone_after and no way detected a sent message (status abandoned; it may or may not have been sent); superseded_by_draft = a newer draft of the same key replaced it (drafts.supersede, its unchanged copy is queued for the trash; see closed_note); discarded = the key that wrote it discarded it (drafts.discard; not sent; see closed_note)"},
     "superseded_by_draft_id": {"type": "integer", "description": "the newer draft (closed_reason superseded_by_draft)"},
     "supersede_action_id": {"type": "integer", "description": "the mailbox action that moves the unchanged copy to the trash (closed_reason superseded_by_draft; action show <id>)"},
@@ -2250,6 +2256,14 @@ func (o *draftOps) sentNote(ctx context.Context, dr store.Draft, out *DraftDetai
 	if err != nil || !ok {
 		return err
 	}
+	// A14 Teil 2 (a): Erkennungsweg aus dem Audit.
+	switch {
+	case ev.Operation == "drafts.mark_sent":
+		out.SentDetectedBy = SentByMarkSent
+		return nil
+	case slices.Contains(sentDetectedWays, ev.Reason):
+		out.SentDetectedBy = ev.Reason
+	}
 	var p struct {
 		Added int `json:"recipients_added"`
 	}
@@ -2261,6 +2275,15 @@ func (o *draftOps) sentNote(ctx context.Context, dr store.Draft, out *DraftDetai
 	}
 	return nil
 }
+
+// SentByMarkSent ist sent_detected_by eines Entwurfs, den der Mensch an der
+// CLI mit draft mark-sent geschlossen hat (A14 Teil 2 (a)).
+const SentByMarkSent = "mark_sent"
+
+// sentDetectedWays sind die Gründe von drafts.sent_detected, die
+// sent_detected_by nennt.
+var sentDetectedWays = []string{drafts.DetectMessageID, drafts.DetectFallback, drafts.DetectThread, drafts.DetectSubject,
+	drafts.DetectScheduled}
 
 // RecipientsAddedNote ist closed_note eines Entwurfs, den der Weg über den
 // Verlauf trotz im Mailprogramm ergänzter Empfänger als gesendet erkannt
