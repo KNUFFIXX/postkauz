@@ -700,6 +700,20 @@ func toStoreAddrs(l []compose.Address) []store.Addr {
 // Nichts wird verhindert. Ohne Original im Spiegel (purge) keine Warnung.
 const SubjectDiffersWarning = "the subject differs from the original; Gmail may start a new conversation and drop In-Reply-To"
 
+// SimilarSentPrefix leitet den Hinweis similar_sent ein (A14 Teil 1 (e)):
+// In den letzten 24 Stunden wurde eine Nachricht mit denselben Empfängern
+// (To und Cc), demselben Betreff und fast demselben Text (Jaccard ≥ 0,9)
+// gesendet. Nur ein Hinweis; der Entwurf wird angelegt und abgelegt wie
+// sonst.
+const SimilarSentPrefix = "similar_sent:"
+
+// SimilarSentWarning ist der Hinweis similar_sent mit Zeit und lokaler ID
+// der gesendeten Nachricht.
+func SimilarSentWarning(id int64, at time.Time) string {
+	return SimilarSentPrefix + " a message with the same recipients, subject and text was sent at " + rfc3339(at) +
+		" (message " + strconv.FormatInt(id, 10) + "); check before this draft is sent"
+}
+
 // NoRecipientsWarning steht in warnings von drafts.create und
 // drafts.update, solange der Entwurf keinen Empfänger hat (To, Cc und Bcc
 // leer): Anlegen und Ändern geht (Entwurf in Arbeit), drafts.request_ready
@@ -1191,6 +1205,14 @@ func (o *draftOps) writeOutput(ctx context.Context, acc string, res drafts.Resul
 		out.ThreadInTrash = tt
 		if w != "" {
 			out.Warnings = append(out.Warnings, w)
+		}
+	}
+	if res.Changed {
+		// A14 Teil 1 (e): neu angelegt oder Inhalt geändert.
+		if m, ok, err := o.svc.SimilarSent(ctx, d); err != nil {
+			return DraftsWriteOutput{}, err
+		} else if ok {
+			out.Warnings = append(out.Warnings, SimilarSentWarning(m.ID, m.Date))
 		}
 	}
 	for _, n := range append(res.Notes, notes...) {

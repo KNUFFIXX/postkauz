@@ -10,6 +10,10 @@ Auftrag A14 (04.12.2026, Zweig `claude/exciting-turing-a2k564`, Basis `main` `9a
 
 **Vermerk (Teil 0 (a)):** Abnahme D19 am 01.12.2026 auf dem Büro-PC mit Build 0.3.0-rc11: Teil A 34 OK, 0 FAIL, 0 WARN; Teil B 45 OK, 0 FAIL, 1 WARN (B.3e, Logo als Foto). 0.3.0-rc11 seit 01.12.2026 im Dauerbetrieb; `main` = `9aba383`, Tag `v0.3.0-rc11` mit Release.
 
+#### Added
+
+- **Hinweis `similar_sent`** (Teil 1 (e)): `drafts.create` und `drafts.update` mit geändertem Inhalt nennen in `warnings` eine in den letzten 24 Stunden gesendete Nachricht mit denselben Empfängern, demselben Betreff und fast demselben Text (lokale ID und Zeit). Nur ein Hinweis.
+
 #### Fixed
 
 - **Ein neuer Entwurf wurde mit einer älteren, gleichlautenden Mail als gesendet geschlossen** (Teil 1 (a), Befund B1 vom 30.11.2026): Rückfall, Verlauf und Betreff zählen eine gesendete Nachricht nur noch, wenn ihre Serverzeit (INTERNALDATE, sonst Datum) nicht vor `created_at` − 2 min liegt (Entschiedene Frage 100).
