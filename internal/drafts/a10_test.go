@@ -230,7 +230,14 @@ func TestA10NoSentAccount(t *testing.T) {
 			e := newEnv(t)
 			m := newMirror(e)
 			m.noSent()
+			// A14 Teil 1 (c): Der Entwurf entsteht vor der Nachricht (sonst
+			// greift die Untergrenze „gesendet nie vor dem Entwurf“; Zweck
+			// dieses Falls ist „Termin in der Vergangenheit ist kein
+			// geplantes Senden“).
+			run := e.now
+			e.now = run.Add(-2 * time.Hour)
 			d := e.fallbackDraft("Re: Termin")
+			e.now = run
 			msg := a10FallbackMsg(e, "Re: Termin", "gmail-5@example.org")
 			msg.date = e.now.Add(c.internal)
 			id := m.put("all", msg)

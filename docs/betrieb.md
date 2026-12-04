@@ -289,6 +289,22 @@ Beispiele (Platzhalter; Pfade wie bei der eigenen Installation):
 <Programmordner>\postkauz.exe draft list --data-dir <Datenordner> --config <Datenordner>\config.toml
 ```
 
+### 1.7f Rückweg von 0.3.0-rc12 auf 0.3.0-rc11 (A14)
+
+Kein Schema-Upgrade (Schema 22), keine neue Herkunft einer Aktion, kein neuer Schlüssel in der Konfiguration (der Schlüssel `[output] time_zone` aus A14 Teil 4 ist nicht gebaut; es gibt also nichts aus `config.toml` zu entfernen). Zu beachten:
+
+1. **Ende des Haltens** (Teil 1 (b)): 0.3.0-rc12 vermerkt, wann das Halten eines Entwurfs endete (`meta`, Schlüssel `draft_hold_ended/<id>`). 0.3.0-rc11 kennt den Vermerk nicht und lässt ihn liegen; es löscht ihn auch beim Schließen nicht (harmlos, ein Eintrag je Entwurf). Unter rc11 gelten wieder die alten Regeln: eine gesendete Nachricht, die **vor** dem Entwurf liegt, kann ihn schließen (Befund B1), und ein gehaltener Entwurf wird nach dem Datum über eine während des Haltens gesendete Mail geschlossen (W1).
+2. **Mit `copy_trashed` geschlossene Entwürfe** (Teil 2 (b)): Am Stand `9aba383` nachgesehen: 0.3.0-rc11 liest den Grund nicht (`DraftClosedBy` kennt nur `replaced`, `copy_gone`, `superseded_by_draft`, `discarded`). Der Entwurf bleibt `abandoned` mit `closed_at`; `draft show` zeigt dann **keine** Zeile `closed:`, `mail_get_draft` kein `closed_reason` und keinen `closed_note`. Er wird nicht wieder geöffnet. Unter rc11 schließt ein im Mailprogramm gelöschter Entwurf wieder erst nach `[draft] copy_gone_after` als `copy_gone`.
+3. **Doppelte Zeilen nach „weg und wieder da“** (Teil 3): rc11 legt nach „Stern weg und neu“ wieder eine zweite Zeile an (B6); die unter rc12 angelegten Zeilen bleiben richtig. `duplicate_groups` in `doctor --json` und `sent_detected_by` in `mail_get_draft` gibt es unter rc11 nicht.
+4. **Aktionen:** A14 legt keine neue Herkunft an; rc11 führt alle offenen Aktionen aus, die rc12 angelegt hat (die Herkünfte `draft_update` und `draft_discard` kennt jedes Programm ab 0.3.0-rc9).
+
+Beispiele (Platzhalter; Pfade wie bei der eigenen Installation):
+
+```powershell
+<Programmordner>\postkauz.exe doctor --json --data-dir <Datenordner> --config <Datenordner>\config.toml
+<Programmordner>\postkauz.exe draft list --data-dir <Datenordner> --config <Datenordner>\config.toml
+```
+
 ### 1.8 Zusammenspiel mit dem Audit-Export
 
 Beide Aufgaben vertragen sich: Der Audit-Export liest nur das Audit und schreibt Dateien an den zweiten Ort; der Dauer-Sync hält nur die Sperren der Konten. Richte den Export ein, wie im README („Daily audit export“) beschrieben, mit **denselben** Pfaden:

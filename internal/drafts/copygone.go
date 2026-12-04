@@ -119,27 +119,8 @@ func (s *Service) CopyGone(ctx context.Context, id int64, since time.Time, expec
 		if err != nil {
 			return err
 		}
-		if Fingerprint(d) != expect || d.RemoteState != RemoteMissing || d.RemoteMailboxID == 0 {
-			return changed(d.ID)
-		}
-		if adopted, err := s.adoptOrphan(x, &d, now); err != nil {
+		if err := s.goneChecks(x, &d, expect, now); err != nil {
 			return err
-		} else if adopted {
-			return changed(d.ID)
-		}
-		if cc, err := copyStateRaw(x, d); err != nil {
-			return err
-		} else if cc.State != RemoteMissing {
-			return changed(d.ID)
-		}
-		// Nachtrag 1, B1: dieselbe Sicherung wie „ersetzt“ (Sicherung c).
-		// Bearbeitet der Mensch den Entwurf im Mailprogramm unter neuer
-		// Message-ID weiter, liegt dort eine nach der Ablage datierte
-		// Fassung; dann bleibt der Entwurf offen.
-		if edited, err := editedInDrafts(x, d); err != nil {
-			return err
-		} else if edited > 0 {
-			return changed(d.ID)
 		}
 		if res.Approval, err = applyApproval(x, &d, t.Approval, now, "", ""); err != nil {
 			return err
@@ -154,6 +135,37 @@ func (s *Service) CopyGone(ctx context.Context, id int64, since time.Time, expec
 		return err
 	})
 	return res, err
+}
+
+// goneChecks sind die Prüfungen in der Transaktion vor „Kopie weg“ und
+// (seit A14 Teil 2 (b)) „Kopie im Papierkorb“: Fingerabdruck (expect),
+// remote_state missing, Ablageordner bekannt, keine übernommene Kopie eines
+// abgebrochenen Ablageversuchs, Kopie laut Spiegel weg, keine
+// weiterbearbeitete Fassung im Entwürfe-Ordner. Sonst draft_changed.
+func (s *Service) goneChecks(x *store.DraftTx, d *store.Draft, expect string, now time.Time) error {
+	if Fingerprint(*d) != expect || d.RemoteState != RemoteMissing || d.RemoteMailboxID == 0 {
+		return changed(d.ID)
+	}
+	if adopted, err := s.adoptOrphan(x, d, now); err != nil {
+		return err
+	} else if adopted {
+		return changed(d.ID)
+	}
+	if cc, err := copyStateRaw(x, *d); err != nil {
+		return err
+	} else if cc.State != RemoteMissing {
+		return changed(d.ID)
+	}
+	// Nachtrag 1, B1: dieselbe Sicherung wie „ersetzt“ (Sicherung c).
+	// Bearbeitet der Mensch den Entwurf im Mailprogramm unter neuer
+	// Message-ID weiter, liegt dort eine nach der Ablage datierte
+	// Fassung; dann bleibt der Entwurf offen.
+	if edited, err := editedInDrafts(x, *d); err != nil {
+		return err
+	} else if edited > 0 {
+		return changed(d.ID)
+	}
+	return nil
 }
 
 // editedInDrafts meldet, ob im Entwürfe-Ordner eine nach der letzten

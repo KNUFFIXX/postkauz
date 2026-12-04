@@ -223,6 +223,28 @@ type LinkQuery struct {
 	// Date-Kopfzeile). Nur für Kandidaten mit abweichender Größe geprüft.
 	Subject    string
 	DateHeader time.Time
+	// Removed: UIDs dieses Ordners, die derselbe Lauf als entfernt meldet
+	// (A14 Teil 3 (a), Befund B6). Eine Kopie unter einer davon belegt den
+	// Ordner nicht mehr, außer die Nachricht ist ein Entwurf (notDraftCond).
+	// Der Aufrufer setzt Removed nur für Köpfe ohne \Draft und ohne die
+	// Message-ID eines Entwurfs.
+	Removed []uint32
+}
+
+// notInMailboxCond: Die Nachricht m hat im Ordner (erster Platzhalter)
+// keine Kopie; eine Kopie unter einer UID aus der JSON-Liste (zweiter
+// Platzhalter, die im Lauf entfernten) zählt nicht, wenn m kein Entwurf ist
+// (A14 Teil 3 (a)). Leere Liste = wie vor A14.
+const notInMailboxCond = `NOT EXISTS (SELECT 1 FROM message_mailboxes mm WHERE mm.message_id = m.id AND mm.mailbox_id = ?
+		AND NOT (mm.uid IN (SELECT value FROM json_each(?)) AND ` + notDraftCond + `))`
+
+// uidsJSON ist die JSON-Liste für notInMailboxCond.
+func uidsJSON(uids []uint32) string {
+	if len(uids) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(uids)
+	return string(b)
 }
 
 // FindLinkCandidateUpTo wie FindLinkCandidate, aber die lokale Kopie darf
@@ -252,9 +274,9 @@ func (s *SQLite) FindLinkCandidateUpTo(ctx context.Context, accountID, mailboxID
 	maxExtra := max(q.MaxExtra, 0)
 	err = s.db.QueryRowContext(ctx, `SELECT m.id, m.size - ? FROM messages m
 		WHERE m.account_id = ? AND m.message_id_header = ? AND m.size BETWEEN ? AND ? AND m.blob_sha256 IS NOT NULL
-		  AND NOT EXISTS (SELECT 1 FROM message_mailboxes mm WHERE mm.message_id = m.id AND mm.mailbox_id = ?)
+		  AND `+notInMailboxCond+`
 		  AND (m.size = ? OR (COALESCE(m.subject, '') = ? AND m.date_header IS ? AND `+notDraftCond+`))
-		ORDER BY m.size - ?, m.id LIMIT 1`, q.Size, accountID, q.MessageID, q.Size, q.Size+maxExtra, mailboxID, q.Size,
+		ORDER BY m.size - ?, m.id LIMIT 1`, q.Size, accountID, q.MessageID, q.Size, q.Size+maxExtra, mailboxID, uidsJSON(q.Removed), q.Size,
 		q.Subject, nullTime(q.DateHeader), q.Size).Scan(&id, &extra)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, false, nil
@@ -276,8 +298,9 @@ const notDraftCond = `m.flag_draft = 0
 // FindByContentHash sucht wie FindLinkCandidate, aber über content_hash
 // (Nachrichten ohne oder mit abweichend gelesener Message-ID). hashes sind
 // der Wert und seine Varianten am Zeilenende (mailsync.ContentHasher; seit
-// S1.10, damit importierte Nachrichten gefunden werden).
-func (s *SQLite) FindByContentHash(ctx context.Context, accountID, mailboxID int64, hashes ...string) (int64, bool, error) {
+// S1.10, damit importierte Nachrichten gefunden werden). removed wie
+// LinkQuery.Removed (A14 Teil 3 (a)).
+func (s *SQLite) FindByContentHash(ctx context.Context, accountID, mailboxID int64, removed []uint32, hashes ...string) (int64, bool, error) {
 	if len(hashes) == 0 {
 		return 0, false, nil
 	}
@@ -285,11 +308,11 @@ func (s *SQLite) FindByContentHash(ctx context.Context, accountID, mailboxID int
 	for _, h := range hashes {
 		args = append(args, h)
 	}
-	args = append(args, mailboxID)
+	args = append(args, mailboxID, uidsJSON(removed))
 	var id int64
 	err := s.db.QueryRowContext(ctx, `SELECT m.id FROM messages m
 		WHERE m.account_id = ? AND m.content_hash IN (`+placeholders(len(hashes))+`)
-		  AND NOT EXISTS (SELECT 1 FROM message_mailboxes mm WHERE mm.message_id = m.id AND mm.mailbox_id = ?)
+		  AND `+notInMailboxCond+`
 		ORDER BY m.id LIMIT 1`, args...).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil

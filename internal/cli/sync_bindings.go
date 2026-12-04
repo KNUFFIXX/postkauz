@@ -360,6 +360,14 @@ func renderDraftCheck(w io.Writer, c *drafts.CheckReport) {
 		parts = append(parts, fmt.Sprintf("%d replaced by an own reply in the thread (copy gone from the Drafts folder, "+
 			"same recipients, other text), now abandoned (draft %s)", c.ReplacedInThread, strings.Join(ids, ", ")))
 	}
+	if c.CopyTrashed > 0 {
+		ids := make([]string, 0, len(c.CopyTrashedDraftIDs))
+		for _, id := range c.CopyTrashedDraftIDs {
+			ids = append(ids, strconv.FormatInt(id, 10))
+		}
+		parts = append(parts, fmt.Sprintf("%d with the copy moved to the trash in the mail client, now abandoned (copy_trashed; draft %s)",
+			c.CopyTrashed, strings.Join(ids, ", ")))
+	}
 	if c.CopyGone > 0 {
 		ids := make([]string, 0, len(c.CopyGoneDraftIDs))
 		for _, id := range c.CopyGoneDraftIDs {

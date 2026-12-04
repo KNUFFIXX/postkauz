@@ -505,10 +505,11 @@ type DraftsUpdateInput struct {
 const holdUntilSchema = `{"type": "string", "maxLength": 40, "description": "hold date: RFC 3339 or YYYY-MM-DD (06:00 local time); the draft stays in PostKauz only and is put into the Drafts folder at that time (nothing is sent); only for a draft that was never put into the Drafts folder; not in the past, at most 366 days ahead; \"\" lifts the hold"}`
 
 // parseHoldUntil liest hold_until (A13 Teil 1 (a)): nil = nicht genannt;
-// "" = aufheben; RFC 3339 oder JJJJ-MM-TT (= HoldDateHour Uhr in der
-// Zeitzone dieses Prozesses). Vergangenheit (Toleranz 60 s) oder mehr als
-// 366 Tage voraus: Eingabefehler.
-func parseHoldUntil(v *string, now time.Time) (*drafts.HoldChange, error) {
+// "" = aufheben; RFC 3339 oder JJJJ-MM-TT (= HoldDateHour Uhr Wanduhr in
+// loc, im Betrieb time.Local; A14 Teil 0 (b): an Tagen mit Zeitumstellung
+// bleibt es 06:00, nicht Mitternacht plus sechs Stunden). Vergangenheit
+// (Toleranz 60 s) oder mehr als 366 Tage voraus: Eingabefehler.
+func parseHoldUntil(v *string, loc *time.Location, now time.Time) (*drafts.HoldChange, error) {
 	if v == nil {
 		return nil, nil
 	}
@@ -518,11 +519,12 @@ func parseHoldUntil(v *string, now time.Time) (*drafts.HoldChange, error) {
 	}
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
-		d, derr := time.ParseInLocation("2006-01-02", s, time.Local)
+		d, derr := time.ParseInLocation("2006-01-02", s, loc)
 		if derr != nil {
 			return nil, inputErr("hold_until: give RFC 3339 (2026-12-15T09:00:00+01:00) or a date (2026-12-15)")
 		}
-		t = d.Add(drafts.HoldDateHour * time.Hour)
+		y, m, day := d.Date()
+		t = time.Date(y, m, day, drafts.HoldDateHour, 0, 0, 0, loc)
 	}
 	if msg := drafts.ValidateHold(t, now); msg != "" {
 		return nil, inputErr("%s", msg)
@@ -697,6 +699,20 @@ func toStoreAddrs(l []compose.Address) []store.Addr {
 // und der Weg über den Verlauf der Versanderkennung greift dann nicht.
 // Nichts wird verhindert. Ohne Original im Spiegel (purge) keine Warnung.
 const SubjectDiffersWarning = "the subject differs from the original; Gmail may start a new conversation and drop In-Reply-To"
+
+// SimilarSentPrefix leitet den Hinweis similar_sent ein (A14 Teil 1 (e)):
+// In den letzten 24 Stunden wurde eine Nachricht mit denselben Empfängern
+// (To und Cc), demselben Betreff und fast demselben Text (Jaccard ≥ 0,9)
+// gesendet. Nur ein Hinweis; der Entwurf wird angelegt und abgelegt wie
+// sonst.
+const SimilarSentPrefix = "similar_sent:"
+
+// SimilarSentWarning ist der Hinweis similar_sent mit Zeit und lokaler ID
+// der gesendeten Nachricht.
+func SimilarSentWarning(id int64, at time.Time) string {
+	return SimilarSentPrefix + " a message with the same recipients, subject and text was sent at " + rfc3339(at) +
+		" (message " + strconv.FormatInt(id, 10) + "); check before this draft is sent"
+}
 
 // NoRecipientsWarning steht in warnings von drafts.create und
 // drafts.update, solange der Entwurf keinen Empfänger hat (To, Cc und Bcc
@@ -1191,6 +1207,14 @@ func (o *draftOps) writeOutput(ctx context.Context, acc string, res drafts.Resul
 			out.Warnings = append(out.Warnings, w)
 		}
 	}
+	if res.Changed {
+		// A14 Teil 1 (e): neu angelegt oder Inhalt geändert.
+		if m, ok, err := o.svc.SimilarSent(ctx, d); err != nil {
+			return DraftsWriteOutput{}, err
+		} else if ok {
+			out.Warnings = append(out.Warnings, SimilarSentWarning(m.ID, m.Date))
+		}
+	}
 	for _, n := range append(res.Notes, notes...) {
 		out.Notes = addNote(out.Notes, n)
 	}
@@ -1361,7 +1385,7 @@ func DraftsCreate(d Deps) Operation {
 			case in.DeriveRecipients != nil && !*in.DeriveRecipients && kind != compose.KindReply && kind != compose.KindReplyAll:
 				return nil, inputErr("derive_recipients: false is allowed only with kind reply or reply_all")
 			}
-			hold, err := parseHoldUntil(in.HoldUntil, o.svc.Clock())
+			hold, err := parseHoldUntil(in.HoldUntil, time.Local, o.svc.Clock())
 			if err != nil {
 				return nil, err
 			}
@@ -1505,7 +1529,7 @@ func DraftsUpdate(d Deps) Operation {
 			if in.BodyMarkdown != nil && in.BodyHTML != nil {
 				return nil, inputErr("give either body_markdown or body_html")
 			}
-			if _, err := parseHoldUntil(in.HoldUntil, o.svc.Clock()); err != nil {
+			if _, err := parseHoldUntil(in.HoldUntil, time.Local, o.svc.Clock()); err != nil {
 				return nil, err
 			}
 			// Lesen, zusammenführen und bauen geschieht außerhalb der
@@ -1543,7 +1567,7 @@ func (o *draftOps) updateOnce(ctx context.Context, call Call, in DraftsUpdateInp
 		_, err := drafts.Next(st, drafts.EvUpdate)
 		return nil, draftErr(err)
 	}
-	hold, err := parseHoldUntil(in.HoldUntil, o.svc.Clock())
+	hold, err := parseHoldUntil(in.HoldUntil, time.Local, o.svc.Clock())
 	if err != nil {
 		return nil, err
 	}
@@ -1750,6 +1774,11 @@ type DraftDetail struct {
 	UpdatedAt        string  `json:"updated_at"`
 	ClosedAt         string  `json:"closed_at,omitempty"`
 	SentMessageID    int64   `json:"sent_message_id,omitempty"`
+	// SentDetectedBy (A14 Teil 2 (a)): über welchen Weg der Entwurf als
+	// gesendet gilt (message_id, fallback, thread, subject, scheduled;
+	// mark_sent: der Mensch an der CLI); fehlt, wenn er nicht gesendet ist
+	// oder das Audit den Eintrag nicht mehr hat.
+	SentDetectedBy string `json:"sent_detected_by,omitempty"`
 	// ClosedReason: warum das System den Entwurf geschlossen hat, soweit
 	// ohne Migration bekannt; "replaced" (A06 Teil 4): eine eigene Antwort
 	// im Verlauf hat ihn ersetzt (abandoned), ReplacedByMessageID ist ihre
@@ -1844,7 +1873,8 @@ func DraftsGet(d Deps) Operation {
     "preview_hash": {"type": "string"}, "created_by": {"type": "string"},
     "created_at": {"type": "string", "format": "date-time"}, "updated_at": {"type": "string", "format": "date-time"},
     "closed_at": {"type": "string", "format": "date-time"}, "sent_message_id": {"type": "integer"},
-    "closed_reason": {"type": "string", "enum": ["replaced", "copy_gone", "superseded_by_draft", "discarded"], "description": "why the draft was closed: replaced = an own reply in the thread replaced it (status abandoned, its text was not sent); copy_gone = its copy was gone from the Drafts folder for longer than [draft] copy_gone_after and no way detected a sent message (status abandoned; it may or may not have been sent); superseded_by_draft = a newer draft of the same key replaced it (drafts.supersede, its unchanged copy is queued for the trash; see closed_note); discarded = the key that wrote it discarded it (drafts.discard; not sent; see closed_note)"},
+    "sent_detected_by": {"type": "string", "enum": ["message_id", "fallback", "thread", "subject", "scheduled", "mark_sent"], "description": "how the draft came to count as sent (way of the sync, or mark_sent by the human); missing if not sent or no longer in the audit log"},
+    "closed_reason": {"type": "string", "enum": ["replaced", "copy_gone", "copy_trashed", "superseded_by_draft", "discarded"], "description": "why the draft was closed: replaced = an own reply in the thread replaced it (status abandoned, its text was not sent); copy_gone = its copy was gone from the Drafts folder for longer than [draft] copy_gone_after and no way detected a sent message (status abandoned; it may or may not have been sent); copy_trashed = the human moved its current copy from the Drafts folder to the trash in the mail client (status abandoned; no sent message was detected); superseded_by_draft = a newer draft of the same key replaced it (drafts.supersede, its unchanged copy is queued for the trash; see closed_note); discarded = the key that wrote it discarded it (drafts.discard; not sent; see closed_note)"},
     "superseded_by_draft_id": {"type": "integer", "description": "the newer draft (closed_reason superseded_by_draft)"},
     "supersede_action_id": {"type": "integer", "description": "the mailbox action that moves the unchanged copy to the trash (closed_reason superseded_by_draft; action show <id>)"},
     "replaced_by_message_id": {"type": "integer", "description": "local id of the own reply that replaced the draft (closed_reason replaced)"},
@@ -2059,6 +2089,9 @@ const (
 	closedNoteReplaced = "an own reply in the thread replaced this draft; this text was not sent"
 	closedNoteCopyGone = "the copy was gone from the Drafts folder for longer than [draft] copy_gone_after; " +
 		"no sent message was detected, so it is not known whether it was sent"
+	// A14 Teil 2 (b).
+	closedNoteCopyTrashed = "the copy in the Drafts folder was moved to the trash in the mail client; " +
+		"no sent message was detected"
 	closedNoteSuperseded = "a newer draft replaced this draft (drafts.supersede); its unchanged copy is queued for the trash " +
 		"(see supersede_action_id; a running sync --watch moves it within 10 s)"
 	// A11 Teil 2: drafts.discard.
@@ -2090,6 +2123,8 @@ func (o *draftOps) closedReason(ctx context.Context, dr store.Draft, out *DraftD
 		out.ClosedReason, out.ReplacedByMessageID, out.ClosedNote = drafts.ReasonReplaced, p.Reply, closedNoteReplaced
 	case drafts.ReasonCopyGone:
 		out.ClosedReason, out.CopyMissingSince, out.ClosedNote = drafts.ReasonCopyGone, p.MissingSince, closedNoteCopyGone
+	case drafts.ReasonCopyTrashed:
+		out.ClosedReason, out.ClosedNote = drafts.ReasonCopyTrashed, closedNoteCopyTrashed
 	case drafts.ReasonSupersededByDraft:
 		out.ClosedReason, out.SupersededByDraftID, out.SupersedeActionID, out.ClosedNote = drafts.ReasonSupersededByDraft, p.By,
 			p.Action, closedNoteSuperseded
@@ -2226,6 +2261,14 @@ func (o *draftOps) sentNote(ctx context.Context, dr store.Draft, out *DraftDetai
 	if err != nil || !ok {
 		return err
 	}
+	// A14 Teil 2 (a): Erkennungsweg aus dem Audit.
+	switch {
+	case ev.Operation == "drafts.mark_sent":
+		out.SentDetectedBy = SentByMarkSent
+		return nil
+	case slices.Contains(sentDetectedWays, ev.Reason):
+		out.SentDetectedBy = ev.Reason
+	}
 	var p struct {
 		Added int `json:"recipients_added"`
 	}
@@ -2237,6 +2280,15 @@ func (o *draftOps) sentNote(ctx context.Context, dr store.Draft, out *DraftDetai
 	}
 	return nil
 }
+
+// SentByMarkSent ist sent_detected_by eines Entwurfs, den der Mensch an der
+// CLI mit draft mark-sent geschlossen hat (A14 Teil 2 (a)).
+const SentByMarkSent = "mark_sent"
+
+// sentDetectedWays sind die Gründe von drafts.sent_detected, die
+// sent_detected_by nennt.
+var sentDetectedWays = []string{drafts.DetectMessageID, drafts.DetectFallback, drafts.DetectThread, drafts.DetectSubject,
+	drafts.DetectScheduled}
 
 // RecipientsAddedNote ist closed_note eines Entwurfs, den der Weg über den
 // Verlauf trotz im Mailprogramm ergänzter Empfänger als gesendet erkannt

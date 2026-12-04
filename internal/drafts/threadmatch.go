@@ -90,7 +90,7 @@ func (s *Service) detectThread(ctx context.Context, accountID int64, open []stor
 				continue
 			}
 			ok, n := threadRecipientsAdded(rk, c)
-			if !ok || !inWindow(d, c.Date, ext) { // (d), (e); A10 Teil 2: bis Termin + 14 Tage
+			if !ok || !inWindow(d, c, ext) { // (d), (e); A10 Teil 2: bis Termin + 14 Tage
 				continue
 			}
 			if !c.InSent {

@@ -71,6 +71,11 @@ type CheckReport struct {
 	// jetzt abandoned (A07 Teil 4, copygone.go).
 	CopyGone         int     `json:"copy_gone,omitempty"`
 	CopyGoneDraftIDs []int64 `json:"copy_gone_draft_ids,omitempty"`
+	// CopyTrashed, CopyTrashedDraftIDs: Entwürfe, deren aktuelle Kopie der
+	// Mensch im Mailprogramm in den Papierkorb gelegt hat; jetzt abandoned
+	// (A14 Teil 2 (b), copytrash.go).
+	CopyTrashed         int     `json:"copy_trashed,omitempty"`
+	CopyTrashedDraftIDs []int64 `json:"copy_trashed_draft_ids,omitempty"`
 	// A10 Teil 2, geplantes Senden (scheduled.go): Scheduled und
 	// ScheduledDraftIDs neu als geplant erkannte Entwürfe; SentByScheduled
 	// gesendete geplante Nachrichten (Grund scheduled, auch in
@@ -100,7 +105,7 @@ type CheckReport struct {
 
 // Empty meldet, ob die Prüfung nichts geändert hat.
 func (r CheckReport) Empty() bool {
-	return r.SentByMessageID+r.SentByFallback+r.SentByThread+r.SentBySubject+r.ReplacedInThread+r.CopyGone+r.Expired+r.Missing+r.TakenOver+r.AdoptedClosed+
+	return r.SentByMessageID+r.SentByFallback+r.SentByThread+r.SentBySubject+r.ReplacedInThread+r.CopyGone+r.CopyTrashed+r.Expired+r.Missing+r.TakenOver+r.AdoptedClosed+
 		r.LostAttempts+r.Scheduled+r.SentByScheduled+r.ScheduleCancelled+r.ScheduledGone+r.CleanupActions == 0
 }
 
@@ -120,6 +125,8 @@ func (r *CheckReport) Add(o CheckReport) {
 	r.ReplacedDraftIDs = append(r.ReplacedDraftIDs, o.ReplacedDraftIDs...)
 	r.CopyGone += o.CopyGone
 	r.CopyGoneDraftIDs = append(r.CopyGoneDraftIDs, o.CopyGoneDraftIDs...)
+	r.CopyTrashed += o.CopyTrashed
+	r.CopyTrashedDraftIDs = append(r.CopyTrashedDraftIDs, o.CopyTrashedDraftIDs...)
 	r.Scheduled += o.Scheduled
 	r.ScheduledDraftIDs = append(r.ScheduledDraftIDs, o.ScheduledDraftIDs...)
 	r.SentByScheduled += o.SentByScheduled
@@ -345,11 +352,14 @@ func (s *Service) detectSent(ctx context.Context, accountID int64, keepMark bool
 	// A13 Teil 1 (d): Gehaltene Entwürfe prüft der Rückfall nicht (er
 	// stellt keine Bedingung an die Kopie und könnte einen gehaltenen
 	// Entwurf über eine ähnliche, selbst gesendete Mail unsichtbar
-	// schließen). Die übrigen Wege verlangen eine abgelegte Kopie.
-	now := s.now()
+	// schließen). Die übrigen Wege verlangen eine abgelegte Kopie. A14
+	// Teil 1 (b): auch nicht, wenn das Datum schon verstrichen, das Halten
+	// aber noch nicht beendet ist (gültiger Vermerk; der Push beendet es erst
+	// im nächsten Lauf oder ist gescheitert). Erst nach dem Ende, mit dessen
+	// Vermerk als Untergrenze (inWindow), prüft der Rückfall ihn.
 	fallback := make([]store.Draft, 0, len(rest))
 	for _, d := range rest {
-		if !Held(d, now) {
+		if !store.HoldValid(d) {
 			fallback = append(fallback, d)
 		}
 	}
@@ -418,10 +428,17 @@ func (s *Service) detectSent(ctx context.Context, accountID int64, keepMark bool
 	if err := s.detectReplaced(ctx, accountID, rest, copies, missingBefore, scheduledMsgs, rep); err != nil {
 		return err
 	}
-	// A07 Teil 4: Auffangregel „Kopie weg“ als letzter Weg.
 	for _, id := range rep.ReplacedDraftIDs {
 		closed[id] = true
 	}
+	// A14 Teil 2 (b): Kopie im Mailprogramm in den Papierkorb gelegt.
+	if err := s.detectCopyTrashed(ctx, drop(rest, closed), missingBefore, rep); err != nil {
+		return err
+	}
+	for _, id := range rep.CopyTrashedDraftIDs {
+		closed[id] = true
+	}
+	// A07 Teil 4: Auffangregel „Kopie weg“ als letzter Weg.
 	return s.detectCopyGone(ctx, drop(rest, closed), rep)
 }
 
@@ -746,7 +763,7 @@ func (s *Service) matchFallback(ctx context.Context, accountID int64, open []sto
 		}
 		var w *SentWords // Wortmengen des gesendeten Texts, nur bei Bedarf gelesen
 		for _, e := range list {
-			if !inWindow(e.d, c.Date, ext) {
+			if !inWindow(e.d, c, ext) {
 				continue
 			}
 			if err := prepare(e); err != nil {

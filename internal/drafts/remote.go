@@ -687,6 +687,7 @@ func (s *Service) Pushed(ctx context.Context, id int64, fingerprint string, c Pu
 // übernommene Kopie eines abgebrochenen Versuchs (W1) im Audit.
 func (s *Service) recordCopy(x *store.DraftTx, d *store.Draft, fingerprint string, c PushedCopy, now time.Time, adopted bool) (bool, error) {
 	var ref int64 // Start-Eintrag des Versuchs (A7)
+	wasHeld := store.HoldValid(*d)
 	if d.PushAttempt != nil {
 		ref = d.PushAttempt.AuditID
 	}
@@ -708,6 +709,9 @@ func (s *Service) recordCopy(x *store.DraftTx, d *store.Draft, fingerprint strin
 		d.RemoteState = RemotePushed
 	}
 	if err := x.UpdateDraft(*d); err != nil {
+		return false, err
+	}
+	if err := noteHoldEnd(x, wasHeld, *d, now); err != nil {
 		return false, err
 	}
 	p := map[string]any{"draft_id": d.ID, "mailbox_id": c.MailboxID, "uid": c.UID, "current": current}

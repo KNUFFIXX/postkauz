@@ -196,6 +196,11 @@ type DoctorAccount struct {
 	// mit push_hold zählen dort nicht).
 	DraftsHeld        int `json:"drafts_held"`
 	DraftsHoldOverdue int `json:"drafts_hold_overdue"`
+	// DuplicateGroups (A14 Teil 3 (c)): Gruppen von Zeilen mit gleicher
+	// Message-ID, Größe und gleichem Inhalt (vor A14 nach „weg und wieder
+	// da“ entstanden; die Suche zeigt solche Mails doppelt). Nicht
+	// zusammengeführt; nur die Zahl.
+	DuplicateGroups int `json:"duplicate_groups"`
 }
 
 // DoctorTokenRefresh ist der letzte Refresh-Versuch eines OAuth2-Kontos:
@@ -515,6 +520,12 @@ func doctorA13Counts(ctx context.Context, db *store.SQLite, acc store.AccountRef
 			rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: %d held drafts are due for more than an hour and not in the Drafts "+
 				"folder yet; is sync --watch running? (see draft list)", acc.Name, late))
 		}
+	}
+	if n, err := db.DuplicateGroups(ctx, acc.ID); err != nil {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: duplicate rows: %v", acc.Name, err))
+	} else if da.DuplicateGroups = n; n > 0 {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: %d messages are stored twice or more (same Message-ID, size and content; "+
+			"search lists them more than once); nothing is merged automatically", acc.Name, n))
 	}
 	gmail, probed, err := db.AccountGmail(ctx, acc.ID)
 	if err != nil {
