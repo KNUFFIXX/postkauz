@@ -196,8 +196,10 @@ func (s *Service) holdReleased(x *store.DraftTx, d store.Draft, h store.DraftHol
 
 // ReleaseHold beendet das Halten eines fälligen Entwurfs, nachdem der Push
 // ihn behandelt hat (A13 Teil 1 (c): in jedem Ausgang; h ist der Vermerk
-// vor der Behandlung). Den Vermerk löscht es auch, wenn ihn UpdateDraft
-// schon entfernt hat (abgelegt, geschlossen).
+// vor der Behandlung). Den Vermerk löscht es nur, wenn er noch h ist oder
+// UpdateDraft ihn schon entfernt hat (abgelegt, geschlossen); ein inzwischen
+// neu gesetztes Vorlagedatum bleibt (A14 Teil 0 (c)), das Audit nennt den
+// Ausgang wie bisher.
 func (s *Service) ReleaseHold(ctx context.Context, id int64, h store.DraftHold, outcome string) error {
 	now := s.now()
 	return s.tx(ctx, func(x *store.DraftTx) error {
@@ -205,8 +207,10 @@ func (s *Service) ReleaseHold(ctx context.Context, id int64, h store.DraftHold, 
 		if err != nil {
 			return err
 		}
-		if err := x.DeleteHold(id); err != nil {
-			return err
+		if d.Hold == nil || store.SameHold(*d.Hold, h) {
+			if err := x.DeleteHold(id); err != nil {
+				return err
+			}
 		}
 		return s.holdReleased(x, d, h, outcome, now)
 	})

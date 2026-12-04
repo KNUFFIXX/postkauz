@@ -505,10 +505,11 @@ type DraftsUpdateInput struct {
 const holdUntilSchema = `{"type": "string", "maxLength": 40, "description": "hold date: RFC 3339 or YYYY-MM-DD (06:00 local time); the draft stays in PostKauz only and is put into the Drafts folder at that time (nothing is sent); only for a draft that was never put into the Drafts folder; not in the past, at most 366 days ahead; \"\" lifts the hold"}`
 
 // parseHoldUntil liest hold_until (A13 Teil 1 (a)): nil = nicht genannt;
-// "" = aufheben; RFC 3339 oder JJJJ-MM-TT (= HoldDateHour Uhr in der
-// Zeitzone dieses Prozesses). Vergangenheit (Toleranz 60 s) oder mehr als
-// 366 Tage voraus: Eingabefehler.
-func parseHoldUntil(v *string, now time.Time) (*drafts.HoldChange, error) {
+// "" = aufheben; RFC 3339 oder JJJJ-MM-TT (= HoldDateHour Uhr Wanduhr in
+// loc, im Betrieb time.Local; A14 Teil 0 (b): an Tagen mit Zeitumstellung
+// bleibt es 06:00, nicht Mitternacht plus sechs Stunden). Vergangenheit
+// (Toleranz 60 s) oder mehr als 366 Tage voraus: Eingabefehler.
+func parseHoldUntil(v *string, loc *time.Location, now time.Time) (*drafts.HoldChange, error) {
 	if v == nil {
 		return nil, nil
 	}
@@ -518,11 +519,12 @@ func parseHoldUntil(v *string, now time.Time) (*drafts.HoldChange, error) {
 	}
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
-		d, derr := time.ParseInLocation("2006-01-02", s, time.Local)
+		d, derr := time.ParseInLocation("2006-01-02", s, loc)
 		if derr != nil {
 			return nil, inputErr("hold_until: give RFC 3339 (2026-12-15T09:00:00+01:00) or a date (2026-12-15)")
 		}
-		t = d.Add(drafts.HoldDateHour * time.Hour)
+		y, m, day := d.Date()
+		t = time.Date(y, m, day, drafts.HoldDateHour, 0, 0, 0, loc)
 	}
 	if msg := drafts.ValidateHold(t, now); msg != "" {
 		return nil, inputErr("%s", msg)
@@ -1361,7 +1363,7 @@ func DraftsCreate(d Deps) Operation {
 			case in.DeriveRecipients != nil && !*in.DeriveRecipients && kind != compose.KindReply && kind != compose.KindReplyAll:
 				return nil, inputErr("derive_recipients: false is allowed only with kind reply or reply_all")
 			}
-			hold, err := parseHoldUntil(in.HoldUntil, o.svc.Clock())
+			hold, err := parseHoldUntil(in.HoldUntil, time.Local, o.svc.Clock())
 			if err != nil {
 				return nil, err
 			}
@@ -1505,7 +1507,7 @@ func DraftsUpdate(d Deps) Operation {
 			if in.BodyMarkdown != nil && in.BodyHTML != nil {
 				return nil, inputErr("give either body_markdown or body_html")
 			}
-			if _, err := parseHoldUntil(in.HoldUntil, o.svc.Clock()); err != nil {
+			if _, err := parseHoldUntil(in.HoldUntil, time.Local, o.svc.Clock()); err != nil {
 				return nil, err
 			}
 			// Lesen, zusammenführen und bauen geschieht außerhalb der
@@ -1543,7 +1545,7 @@ func (o *draftOps) updateOnce(ctx context.Context, call Call, in DraftsUpdateInp
 		_, err := drafts.Next(st, drafts.EvUpdate)
 		return nil, draftErr(err)
 	}
-	hold, err := parseHoldUntil(in.HoldUntil, o.svc.Clock())
+	hold, err := parseHoldUntil(in.HoldUntil, time.Local, o.svc.Clock())
 	if err != nil {
 		return nil, err
 	}

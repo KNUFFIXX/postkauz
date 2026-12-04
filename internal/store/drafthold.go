@@ -103,6 +103,12 @@ func (x *DraftTx) DeleteHold(draftID int64) error {
 	return err
 }
 
+// SameHold meldet, ob zwei Vermerke dasselbe Halten sind (Vorlagedatum und
+// Zeitpunkt des Setzens, auf Sekunden; A14 Teil 0 (c)).
+func SameHold(a, b DraftHold) bool {
+	return holdTime(a.Until) == holdTime(b.Until) && holdTime(a.SetAt) == holdTime(b.SetAt)
+}
+
 // HoldCounts zählt je Konto gehaltene Entwürfe (Vorlagedatum nach now)
 // und solche, deren Datum seit mehr als overdue verstrichen ist und die
 // noch nicht abgelegt sind (doctor drafts_held, drafts_hold_overdue; A13

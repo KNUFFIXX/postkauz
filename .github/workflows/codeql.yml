@@ -3,11 +3,13 @@
 # wöchentlich (neue Abfragen finden auch in unverändertem Code etwas).
 #
 # github/codeql-action ist per vollem Commit-SHA gepinnt (ein Tag lässt
-# sich verschieben). Ermittelt am 27.10.2026 mit
-#   git ls-remote https://github.com/github/codeql-action refs/tags/v4.39.1
-# (neuester v-Tag; der Tag ist annotiert, gepinnt ist der Commit hinter
-# `v4.39.1^{}`). Die Version bündelt CodeQL CLI 2.27.3 (src/defaults.json);
-# deren Go-Extraktor unterstützt Go bis 1.27 (maxGoVersion).
+# sich verschieben). Ermittelt am 27.10.2026 für v4.39.1, angehoben am
+# 04.12.2026 auf v4.39.5 (Dependabot-PRs #23/#24, A14 Teil 0 (e)), geprüft mit
+#   git ls-remote https://github.com/github/codeql-action refs/tags/v4.39.5
+# (der Tag ist annotiert, gepinnt ist der Commit hinter `v4.39.5^{}`).
+# Die Version bündelt CodeQL CLI 2.27.6 (src/defaults.json); für 2.27.3
+# (v4.39.1) war geprüft, dass der Go-Extraktor Go bis 1.27 unterstützt
+# (maxGoVersion), für 2.27.6 zeigt es der CI-Lauf.
 name: codeql
 
 on:
