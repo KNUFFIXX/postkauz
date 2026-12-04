@@ -18,6 +18,7 @@ Auftrag A14 (04.12.2026, Zweig `claude/exciting-turing-a2k564`, Basis `main` `9a
 
 #### Fixed
 
+- **Zweite Zeile nach „weg und wieder da“** (Teil 3 (a), Befund B6): Entfernt der Mensch eine Nachricht aus einem Ordner und legt sie zwischen zwei Läufen mit neuer UID wieder hinein (Stern weg und neu), hängt die neue UID an der vorhandenen Zeile; die Suche liefert sie nicht mehr doppelt. Nicht für Entwürfe (sonst hinge eine gleich lange neue Kopie an der Zeile der alten Fassung).
 - **Ein neuer Entwurf wurde mit einer älteren, gleichlautenden Mail als gesendet geschlossen** (Teil 1 (a), Befund B1 vom 30.11.2026): Rückfall, Verlauf und Betreff zählen eine gesendete Nachricht nur noch, wenn ihre Serverzeit (INTERNALDATE, sonst Datum) nicht vor `created_at` − 2 min liegt (Entschiedene Frage 100).
 - **Gehaltener Entwurf nach dem Vorlagedatum über eine während des Haltens gesendete Mail geschlossen** (Teil 1 (b), W1 der Gegenprüfung von A13): Der Rückfall lässt jeden Entwurf mit gültigem Vermerk aus, auch nach dem Datum; das Ende des Haltens wird vermerkt (`draft_hold_ended/<id>`) und ist danach die Untergrenze.
 - **Vorlagedatum `JJJJ-MM-TT` an Tagen mit Zeitumstellung 07:00 bzw. 05:00** statt 06:00 Uhr Wanduhr (Teil 0 (b), K1).

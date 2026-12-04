@@ -63,7 +63,7 @@ type Store interface {
 	LinkCount(ctx context.Context, mailboxID int64) (int, error)
 	CountPresentMessages(ctx context.Context, accountID int64) (int, error)
 	FindLinkCandidateUpTo(ctx context.Context, accountID, mailboxID int64, q store.LinkQuery) (id, extra int64, ok bool, err error)
-	FindByContentHash(ctx context.Context, accountID, mailboxID int64, hashes ...string) (int64, bool, error)
+	FindByContentHash(ctx context.Context, accountID, mailboxID int64, removed []uint32, hashes ...string) (int64, bool, error)
 	ApplyBatch(ctx context.Context, b store.MirrorBatch) (store.BatchResult, error)
 	ThreadUnassigned(ctx context.Context, accountID int64, limit int) (int, error)
 	ReprocessCandidates(ctx context.Context, accountID int64, version, limit int) ([]store.ReprocessItem, error)
@@ -87,15 +87,17 @@ type JobRunner interface {
 // Standardwerte.
 const (
 	DefaultWindow = 200
-	// maxBatchBytes teilt ein Fenster mit großen Nachrichten in mehrere
-	// Transaktionen (der Cursor wandert erst mit der letzten).
-	maxBatchBytes = 32 << 20
 	// maxFetchBytes begrenzt die angekündigte Größe der Rohmails je FETCH
 	// (eine größere Nachricht kommt allein). Bei 10 min Obergrenze je
 	// Kommando reichen so rund 28 KB/s.
 	maxFetchBytes = 16 << 20
 	snippetLen    = 200
 )
+
+// maxBatchBytes teilt ein Fenster mit großen Nachrichten in mehrere
+// Transaktionen (der Cursor wandert erst mit der letzten). Variable nur,
+// damit Tests mehrere Speicherschritte eines Ordners erzwingen (A14 Teil 3).
+var maxBatchBytes int64 = 32 << 20
 
 // Options steuert einen Sync-Lauf.
 type Options struct {
@@ -733,6 +735,26 @@ func (e *Engine) applyChanges(ctx context.Context, mb store.Mailbox, since provi
 		}
 	}
 
+	// A14 Teil 3 (a), Befund B6: Entfernt der Mensch eine Nachricht aus dem
+	// Ordner und legt sie zwischen zwei Läufen mit neuer UID wieder hinein
+	// (Stern weg und neu), meldet derselbe Lauf die alte UID als entfernt
+	// und die neue als neu. Die alte Kopie belegt bei der Suche nach der
+	// vorhandenen Zeile den Ordner nicht mehr (LinkQuery.Removed), außer
+	// bei Entwürfen (Kopf mit \Draft, Message-ID eines Entwurfs oder
+	// notDraftCond in der Abfrage): Nach drafts.update mit gleich langem
+	// Text darf die neue Kopie nicht an der Zeile der alten Fassung hängen.
+	// Damit die neue Kopie die Zeile nicht doppelt im Ordner einträgt
+	// (Primärschlüssel message_id, mailbox_id), wendet schon der erste
+	// Speicherschritt des Ordners die Entfernungen an (ApplyBatch entfernt
+	// vor dem Verknüpfen), nicht erst der letzte.
+	removedFor := func(h provider.Header) []uint32 {
+		if h.Flags.Draft || (h.MessageID != "" && draftIDs[h.MessageID]) {
+			return nil
+		}
+		return batch.Removed
+	}
+	removedApplied := false
+
 	var pending store.MirrorBatch
 	// tolerant: lokale Nachrichten, an die im laufenden Stapel eine Kopie
 	// trotz Größenunterschied gehängt wird; gezählt erst nach dem Speichern.
@@ -741,8 +763,11 @@ func (e *Engine) applyChanges(ctx context.Context, mb store.Mailbox, since provi
 	flush := func(final bool) error {
 		b := pending
 		b.AccountID, b.MailboxID = e.AccountID, mb.ID
+		if !removedApplied {
+			b.Removed, removedApplied = batch.Removed, true
+		}
 		if final {
-			b.Removed, b.Flags, b.State = batch.Removed, batch.Flags, state
+			b.Flags, b.State = batch.Flags, state
 		}
 		res, err := e.Store.ApplyBatch(ctx, b)
 		if err != nil {
@@ -788,7 +813,7 @@ func (e *Engine) applyChanges(ctx context.Context, mb store.Mailbox, since provi
 			// Toleranz nur für Nachrichten, die keine Entwürfe sind: Im
 			// Entwürfe-Ordner und bei \Draft bleibt es exakt
 			// (Übernahme-Erkennung, Versanderkennung).
-			id, extra, ok, err := e.findLinkCandidate(ctx, mb.ID, h, !draftsBox && !h.Flags.Draft)
+			id, extra, ok, err := e.findLinkCandidate(ctx, mb.ID, h, !draftsBox && !h.Flags.Draft, removedFor(h))
 			if err != nil {
 				return err
 			}
@@ -828,11 +853,11 @@ func (e *Engine) applyChanges(ctx context.Context, mb store.Mailbox, since provi
 				return nil
 			}
 			got[uid] = true
-			hashes, loaded := variants, false
+			hashes, loaded, removed := variants, false, removedFor(h)
 			if strict[uid] {
-				hashes, loaded = []string{nm.ContentHash}, true // nur der exakte Hash
+				hashes, loaded, removed = []string{nm.ContentHash}, true, nil // nur der exakte Hash
 			}
-			if id, ok, err := e.Store.FindByContentHash(ctx, e.AccountID, mb.ID, hashes...); err != nil {
+			if id, ok, err := e.Store.FindByContentHash(ctx, e.AccountID, mb.ID, removed, hashes...); err != nil {
 				return err
 			} else if ok && !linked(pending, id) {
 				pending.Links = append(pending.Links, store.Link{MessageID: id, Flags: nm.Link, Loaded: loaded})
@@ -884,9 +909,11 @@ type draftIDStore interface {
 // ohne Inhaltsabruf: zuerst mit exakter Größe; nur ohne Treffer und wenn
 // tolerant erlaubt ist (kein Entwurf), mit bis zu MaxLinkSizeExtra Bytes
 // größerer lokaler Kopie und gleichem Betreff und Date (aus dem schon
-// geholten Kopf, gelesen wie beim Speichern).
-func (e *Engine) findLinkCandidate(ctx context.Context, mailboxID int64, h provider.Header, tolerant bool) (id, extra int64, ok bool, err error) {
-	q := store.LinkQuery{MessageID: h.MessageID, Size: h.Size}
+// geholten Kopf, gelesen wie beim Speichern). removed: im Lauf entfernte
+// UIDs des Ordners (A14 Teil 3 (a)).
+func (e *Engine) findLinkCandidate(ctx context.Context, mailboxID int64, h provider.Header, tolerant bool,
+	removed []uint32) (id, extra int64, ok bool, err error) {
+	q := store.LinkQuery{MessageID: h.MessageID, Size: h.Size, Removed: removed}
 	if id, extra, ok, err = e.Store.FindLinkCandidateUpTo(ctx, e.AccountID, mailboxID, q); err != nil || ok || !tolerant || h.MessageID == "" {
 		return id, extra, ok, err
 	}
