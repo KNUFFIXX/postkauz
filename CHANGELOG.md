@@ -4,6 +4,24 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); Versionier
 
 ## [Unreleased]
 
+### 0.3.0-rc12 (Build, kein Tag) – Auftrag A14 „Alltag 7: gesendet nie vor dem Entwurf, Vorlagedatum dicht, Dublette nach Stern, Zeiten mit Ortsbezug“
+
+Auftrag A14 (04.12.2026, Zweig `claude/exciting-turing-a2k564`, Basis `main` `9aba383`). Kein Schema-Upgrade (Schema 22), keine Migration; neuer Vermerk nur in `meta` (`draft_hold_ended/…`). Keine neue Ausnahme zu ADR-009/E2/E3.
+
+**Vermerk (Teil 0 (a)):** Abnahme D19 am 01.12.2026 auf dem Büro-PC mit Build 0.3.0-rc11: Teil A 34 OK, 0 FAIL, 0 WARN; Teil B 45 OK, 0 FAIL, 1 WARN (B.3e, Logo als Foto). 0.3.0-rc11 seit 01.12.2026 im Dauerbetrieb; `main` = `9aba383`, Tag `v0.3.0-rc11` mit Release.
+
+#### Fixed
+
+- **Ein neuer Entwurf wurde mit einer älteren, gleichlautenden Mail als gesendet geschlossen** (Teil 1 (a), Befund B1 vom 30.11.2026): Rückfall, Verlauf und Betreff zählen eine gesendete Nachricht nur noch, wenn ihre Serverzeit (INTERNALDATE, sonst Datum) nicht vor `created_at` − 2 min liegt (Entschiedene Frage 100).
+- **Gehaltener Entwurf nach dem Vorlagedatum über eine während des Haltens gesendete Mail geschlossen** (Teil 1 (b), W1 der Gegenprüfung von A13): Der Rückfall lässt jeden Entwurf mit gültigem Vermerk aus, auch nach dem Datum; das Ende des Haltens wird vermerkt (`draft_hold_ended/<id>`) und ist danach die Untergrenze.
+- **Vorlagedatum `JJJJ-MM-TT` an Tagen mit Zeitumstellung 07:00 bzw. 05:00** statt 06:00 Uhr Wanduhr (Teil 0 (b), K1).
+- **Neues Vorlagedatum ging verloren**, wenn es zwischen dem Lesen im Push und der Freigabe gesetzt wurde (Teil 0 (c), K2).
+
+#### Changed
+
+- CI: `github/codeql-action` v4.39.1 → v4.39.5 (Dependabot-PRs #23, #24; Teil 0 (e)).
+- Doku: bekannte Grenze von `has:photo` (Logo in den ersten beiden Mails eines Absenders; 20 KiB wie im Code; Teil 0 (d)).
+
 ### 0.3.0-rc11 (Build, kein Tag) – Auftrag A13 „Vorlagedatum, Fotos, Verlauf im Papierkorb, Watchdog beim Schreiben“
 
 Auftrag A13 (29.11.2026, Zweig `claude/upbeat-meitner-5wlfv6`, Basis `main` `7e96211`). Kein Schema-Upgrade (Schema 22), keine Migration; neue Vermerke nur in `meta` (`draft_hold/…`, `draft_restored/…`), neue Felder im JSON von `push_attempt` (`failed_at`, `failure`), neue Gründe im Audit. Keine neue Ausnahme zu ADR-009/E2/E3: Teil 1 erlaubt Agenten nichts zusätzlich (`copy_in_drafts`, `successor_held`), Teil 3 (b) sperrt mehr. Kein neuer Konfigurationsschlüssel. Entschiedene Fragen 94 bis 99 (Einspruch bis zum Merge), ADR-007 Nachtrag 2. Haltepunkt: Gegenprüfung, danach Abnahme D19 nach Entscheid des Betreibers ([abnahme_D19.md](docs/abnahme_D19.md)). Prüfläufe: `make check` vor jedem Commit grün (41 Pakete, guard, pii-check), `make cross` grün, `make race` grün (41 Pakete); `make integration` nicht gelaufen (Docker Hub: 429 Too Many Requests beim Laden der Testserver). `BenchmarkCheckAfterSync22k` vorher/nachher im Rauschen gleich (steady 5,2/4,8 ms, one_new 7,0/7,1 ms, steady_replies 13,5/13,9 ms je Lauf); Suchmessung mit `has:photo` in [suche_messung.md](docs/suche_messung.md) (etwa 20 ms bei 99.800 Nachrichten, kein Index nötig). Das Abnahmeskript D19 ist in der Bau-Sitzung nicht mit PowerShell gelaufen. Build **0.3.0-rc11** an `7b6190f` (zwei frische Klone ohne Tags bytegleich; Windows `28a5356fdd86718258ee20d9bb5ddff836d0bd3bf183d805138f78ecb117eb26`, Linux `8bd45158…3e8`, darwin `4bca3a4a…c010`; Modulversion `v0.0.0-20261129132302-7b6190fd3454`, go1.27.3). Der Build stammt aus `7b6190f`, nicht aus dem letzten Commit; danach nur dieser Vermerk.

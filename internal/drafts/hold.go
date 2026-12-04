@@ -173,6 +173,11 @@ func (s *Service) applyHold(x *store.DraftTx, d *store.Draft, hc HoldChange, now
 		if err := s.holdReleased(x, *d, old, HoldOutcomeLifted, now); err != nil {
 			return err
 		}
+		// A14 Teil 1 (b): Ende des Haltens vermerken (Untergrenze der Wege
+		// ohne Message-ID).
+		if err := x.SetHoldEnded(d.ID, now); err != nil {
+			return err
+		}
 		return s.enqueuePush(x, *d, now, res)
 	}
 	by := HumanKeyID
@@ -199,7 +204,8 @@ func (s *Service) holdReleased(x *store.DraftTx, d store.Draft, h store.DraftHol
 // vor der Behandlung). Den Vermerk löscht es nur, wenn er noch h ist oder
 // UpdateDraft ihn schon entfernt hat (abgelegt, geschlossen); ein inzwischen
 // neu gesetztes Vorlagedatum bleibt (A14 Teil 0 (c)), das Audit nennt den
-// Ausgang wie bisher.
+// Ausgang wie bisher. Endet das Halten, vermerkt es das Ende (A14 Teil 1
+// (b); an einem offenen Entwurf).
 func (s *Service) ReleaseHold(ctx context.Context, id int64, h store.DraftHold, outcome string) error {
 	now := s.now()
 	return s.tx(ctx, func(x *store.DraftTx) error {
@@ -211,9 +217,25 @@ func (s *Service) ReleaseHold(ctx context.Context, id int64, h store.DraftHold, 
 			if err := x.DeleteHold(id); err != nil {
 				return err
 			}
+			if !Status(d.Status).Closed() {
+				if err := x.SetHoldEnded(id, now); err != nil {
+					return err
+				}
+			}
 		}
 		return s.holdReleased(x, d, h, outcome, now)
 	})
+}
+
+// noteHoldEnd vermerkt das Ende des Haltens, wenn before gehalten war
+// (gültiger Vermerk) und after es nicht mehr ist und offen bleibt (A14
+// Teil 1 (b); Ablage in recordCopy: UpdateDraft hat den Vermerk dort schon
+// entfernt, bevor ReleaseHold läuft).
+func noteHoldEnd(x *store.DraftTx, before bool, after store.Draft, now time.Time) error {
+	if !before || store.HoldValid(after) || Status(after.Status).Closed() {
+		return nil
+	}
+	return x.SetHoldEnded(after.ID, now)
 }
 
 // Clock ist die Uhr des Dienstes (UTC; Prüfung von hold_until in den

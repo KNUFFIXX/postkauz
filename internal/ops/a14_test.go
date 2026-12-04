@@ -39,3 +39,32 @@ func TestA14HoldDateWallClock(t *testing.T) {
 		t.Fatal("past date accepted")
 	}
 }
+
+// A14 Teil 1 (b) über den Pusher: Die Ablage am Zeitpunkt vermerkt das Ende
+// des Haltens (draft_hold_ended), Aufheben ebenso; vor dem Zeitpunkt nicht.
+func TestA14HoldEndNoteThroughPush(t *testing.T) {
+	e := newHoldEnv(t)
+	out := e.create(t, assistant, map[string]any{"hold_until": e.at(time.Hour)})
+	if d := e.draft(t, out.DraftID); !d.HoldEnded.IsZero() {
+		t.Fatalf("end note while held: %v", d.HoldEnded)
+	}
+	e.clock = e.clock.Add(time.Hour + time.Minute)
+	if rep := e.push(t); rep.Pushed != 1 {
+		t.Fatalf("push = %+v", rep)
+	}
+	d := e.draft(t, out.DraftID)
+	if d.Hold != nil || !d.HoldEnded.Equal(e.clock) || d.RemoteState != drafts.RemotePushed {
+		t.Fatalf("after push: hold %+v ended %v remote %s", d.Hold, d.HoldEnded, d.RemoteState)
+	}
+	if n, _ := e.st.QueryIntForTest(`SELECT count(*) FROM meta WHERE key = 'draft_hold_ended/' || ?`, out.DraftID); n != 1 {
+		t.Fatalf("end notes = %d", n)
+	}
+	// Aufheben eines zweiten Entwurfs vermerkt das Ende zum Zeitpunkt des
+	// Aufhebens.
+	two := e.create(t, assistant, map[string]any{"hold_until": e.at(48 * time.Hour), "subject": "Zweiter Termin"})
+	e.clock = e.clock.Add(10 * time.Minute)
+	e.must(t, assistant, "drafts.update", map[string]any{"draft_id": two.DraftID, "hold_until": ""})
+	if d := e.draft(t, two.DraftID); d.Hold != nil || !d.HoldEnded.Equal(e.clock) {
+		t.Fatalf("lifted: hold %+v ended %v", d.Hold, d.HoldEnded)
+	}
+}

@@ -78,6 +78,21 @@ type sentMsg struct {
 	to, cc                         []store.Addr
 	date                           time.Time
 	draftFlag                      bool
+	// server: INTERNALDATE, wenn abweichend von date (A14 Teil 1);
+	// noServer: ohne INTERNALDATE (Import, alte Zeilen).
+	server   time.Time
+	noServer bool
+}
+
+// internalOf ist die INTERNALDATE einer Testnachricht (A14 Teil 1).
+func internalOf(date, server time.Time, none bool) time.Time {
+	switch {
+	case none:
+		return time.Time{}
+	case !server.IsZero():
+		return server
+	}
+	return date
 }
 
 func addrs(l []store.Addr) json.RawMessage {
@@ -94,7 +109,7 @@ func (m *mirror) put(role string, s sentMsg) int64 {
 	box := m.boxes[role]
 	m.uid[box]++
 	nm := store.NewMessage{Link: store.LinkFlags{UID: m.uid[box], Seen: true, Draft: s.draftFlag}, MessageID: s.messageID,
-		Subject: s.subject, From: s.from, To: addrs(s.to), Cc: addrs(s.cc), DateHeader: s.date, InternalDate: s.date,
+		Subject: s.subject, From: s.from, To: addrs(s.to), Cc: addrs(s.cc), DateHeader: s.date, InternalDate: internalOf(s.date, s.server, s.noServer),
 		Size: int64(100 + len(s.text) + int(m.uid[box])), TextPlain: s.text, TextUnquoted: s.text, ContentHash: s.messageID + s.text,
 		CleanVersion: 1, Links: json.RawMessage("[]")}
 	if _, err := m.e.st.ApplyBatch(context.Background(), store.MirrorBatch{AccountID: m.e.acc, MailboxID: box, New: []store.NewMessage{nm},

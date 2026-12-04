@@ -345,11 +345,14 @@ func (s *Service) detectSent(ctx context.Context, accountID int64, keepMark bool
 	// A13 Teil 1 (d): Gehaltene Entwürfe prüft der Rückfall nicht (er
 	// stellt keine Bedingung an die Kopie und könnte einen gehaltenen
 	// Entwurf über eine ähnliche, selbst gesendete Mail unsichtbar
-	// schließen). Die übrigen Wege verlangen eine abgelegte Kopie.
-	now := s.now()
+	// schließen). Die übrigen Wege verlangen eine abgelegte Kopie. A14
+	// Teil 1 (b): auch nicht, wenn das Datum schon verstrichen, das Halten
+	// aber noch nicht beendet ist (gültiger Vermerk; der Push beendet es erst
+	// im nächsten Lauf oder ist gescheitert). Erst nach dem Ende, mit dessen
+	// Vermerk als Untergrenze (inWindow), prüft der Rückfall ihn.
 	fallback := make([]store.Draft, 0, len(rest))
 	for _, d := range rest {
-		if !Held(d, now) {
+		if !store.HoldValid(d) {
 			fallback = append(fallback, d)
 		}
 	}
@@ -746,7 +749,7 @@ func (s *Service) matchFallback(ctx context.Context, accountID int64, open []sto
 		}
 		var w *SentWords // Wortmengen des gesendeten Texts, nur bei Bedarf gelesen
 		for _, e := range list {
-			if !inWindow(e.d, c.Date, ext) {
+			if !inWindow(e.d, c, ext) {
 				continue
 			}
 			if err := prepare(e); err != nil {

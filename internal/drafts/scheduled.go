@@ -132,9 +132,38 @@ func windowEnd(d store.Draft, ext map[int64]time.Time) time.Time {
 	return end
 }
 
-// inWindow ist InFallbackWindow mit dem verlängerten Ende aus ext.
-func inWindow(d store.Draft, sent time.Time, ext map[int64]time.Time) bool {
-	return !sent.Before(changedAt(d).Add(-FallbackBefore)) && !sent.After(windowEnd(d, ext))
+// NotBeforeDraftTolerance ist die Toleranz der Untergrenze (A14 Teil 1
+// (a)): Uhrenabweichung zwischen Rechner und Server.
+const NotBeforeDraftTolerance = 2 * time.Minute
+
+// lowerBound ist die Untergrenze U eines Entwurfs (A14 Teil 1 (a),
+// „gesendet nie vor dem Entwurf“): das späteste von created_at und dem
+// Ende des letzten Haltens (Vermerk draft_hold_ended, store.Draft
+// HoldEnded), je minus NotBeforeDraftTolerance.
+func lowerBound(d store.Draft) time.Time {
+	u := d.CreatedAt
+	if d.HoldEnded.After(u) {
+		u = d.HoldEnded
+	}
+	return u.Add(-NotBeforeDraftTolerance)
+}
+
+// serverTime ist die Serverzeit einer gesendeten Nachricht: INTERNALDATE,
+// ohne (Import, sehr alte Zeilen) ihr Datum.
+func serverTime(c store.SentMessage) time.Time {
+	if !c.InternalDate.IsZero() {
+		return c.InternalDate
+	}
+	return c.Date
+}
+
+// inWindow ist InFallbackWindow mit dem verlängerten Ende aus ext (gemessen
+// an Date) und zusätzlich der Untergrenze (A14 Teil 1 (a)): Die
+// Serverzeit der Nachricht liegt nicht vor lowerBound. Gemeinsam für die
+// Wege Rückfall, Verlauf und Betreff.
+func inWindow(d store.Draft, c store.SentMessage, ext map[int64]time.Time) bool {
+	return !c.Date.Before(changedAt(d).Add(-FallbackBefore)) && !c.Date.After(windowEnd(d, ext)) &&
+		!serverTime(c).Before(lowerBound(d))
 }
 
 // scheduledTransitions prüft die Vermerke der offenen Entwürfe open (siehe

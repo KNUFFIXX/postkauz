@@ -154,7 +154,7 @@ func (s *Service) detectSubject(ctx context.Context, accountID int64, open []sto
 		d := dc.d
 		var fd *FallbackDraft
 		for _, c := range cands {
-			if NormalizeSubject(c.Subject) != dc.subject || RecipientKey(c.To, c.Cc) != dc.rk || !inWindow(d, c.Date, ext) {
+			if NormalizeSubject(c.Subject) != dc.subject || RecipientKey(c.To, c.Cc) != dc.rk || !inWindow(d, c, ext) {
 				continue // (a'), (d), (e)
 			}
 			if !c.InSent {

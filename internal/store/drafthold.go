@@ -109,6 +109,36 @@ func SameHold(a, b DraftHold) bool {
 	return holdTime(a.Until) == holdTime(b.Until) && holdTime(a.SetAt) == holdTime(b.SetAt)
 }
 
+// Ende des Haltens (A14 Teil 1 (b)): Vermerk in meta
+// draft_hold_ended/<Entwurf-ID> = Zeitpunkt (RFC 3339, UTC, auf Sekunden),
+// geschrieben vom Dienst in der Transaktion, die das Halten beendet
+// (Ablage, Freigabe in jedem Ausgang, Aufheben). Ein späteres Halten
+// überschreibt ihn bei seinem Ende. Er endet wie draft_edited und
+// draft_hold mit dem Schließen des Entwurfs (UpdateDraft). Die Wege ohne
+// Message-ID zählen danach nur Nachrichten ab diesem Zeitpunkt (Untergrenze,
+// internal/drafts/scheduled.go lowerBound). Kein Schema-Upgrade; ein
+// älteres Programm kennt den Vermerk nicht und lässt ihn liegen.
+
+func holdEndedKey(draftID int64) string { return "draft_hold_ended/" + strconv.FormatInt(draftID, 10) }
+
+func parseHoldEnded(v string) time.Time {
+	if v == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return time.Time{}
+	}
+	return t.UTC()
+}
+
+// SetHoldEnded vermerkt das Ende des Haltens eines Entwurfs.
+func (x *DraftTx) SetHoldEnded(draftID int64, at time.Time) error {
+	_, err := x.tx.ExecContext(x.ctx, `INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		holdEndedKey(draftID), holdTime(at))
+	return err
+}
+
 // HoldCounts zählt je Konto gehaltene Entwürfe (Vorlagedatum nach now)
 // und solche, deren Datum seit mehr als overdue verstrichen ist und die
 // noch nicht abgelegt sind (doctor drafts_held, drafts_hold_overdue; A13

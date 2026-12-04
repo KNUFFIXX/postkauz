@@ -94,7 +94,11 @@ type Draft struct {
 	// Hold (A13 Teil 1): Vorlagedatum; keine Spalte, Vermerk in meta
 	// draft_hold/<id> (drafthold.go), gepflegt von UpdateDraft (gilt nur
 	// nach HoldValid, sonst gelöscht). nil = keins.
-	Hold          *DraftHold
+	Hold *DraftHold
+	// HoldEnded (A14 Teil 1 (b)): Ende des letzten Haltens (Nullzeit =
+	// nie gehalten oder kein Vermerk); keine Spalte, Vermerk in meta
+	// draft_hold_ended/<id> (drafthold.go), endet mit dem Schließen.
+	HoldEnded     time.Time
 	ApprovalID    int64
 	SentMessageID int64
 	CreatedAt     time.Time
@@ -246,11 +250,12 @@ const draftCols = `id, account_id, COALESCE(identity_id, 0), kind, COALESCE(in_r
 	COALESCE(push_note, ''), COALESCE(pushed_message_hash, ''), COALESCE(push_attempt, ''), content_changed_at,
 	COALESCE(fallback_checked_at, 0), COALESCE(updated_by, ''), COALESCE(push_hold, ''),
 	COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'draft_edited/' || drafts.id), 0),
-	COALESCE((SELECT value FROM meta WHERE key = 'draft_hold/' || drafts.id), '')`
+	COALESCE((SELECT value FROM meta WHERE key = 'draft_hold/' || drafts.id), ''),
+	COALESCE((SELECT value FROM meta WHERE key = 'draft_hold_ended/' || drafts.id), '')`
 
 func scanDraft(sc interface{ Scan(...any) error }) (Draft, error) {
 	var d Draft
-	var to, cc, bcc, atts, prev, attempt, hold string
+	var to, cc, bcc, atts, prev, attempt, hold, holdEnded string
 	var created, updated, closed, uv, contentChanged, fallbackChecked int64
 	if err := sc.Scan(&d.ID, &d.AccountID, &d.IdentityID, &d.Kind, &d.InReplyToMsg, &d.MessageIDHeader,
 		&d.FromName, &d.FromEmail, &to, &cc, &bcc, &d.Subject, &d.BodyMarkdown, &d.BodyText,
@@ -258,10 +263,10 @@ func scanDraft(sc interface{ Scan(...any) error }) (Draft, error) {
 		&d.RemoteMailboxID, &d.RemoteUID, &d.RemoteState, &d.PushedContentHash,
 		&d.CreatedBy, &d.ApprovalID, &d.SentMessageID, &created, &updated, &closed, &d.ComposeOptions,
 		&d.PushedDate, &uv, &prev, &d.PushNote, &d.PushedMessageHash, &attempt, &contentChanged, &fallbackChecked, &d.UpdatedBy, &d.PushHold,
-		&d.EditedMessageID, &hold); err != nil {
+		&d.EditedMessageID, &hold, &holdEnded); err != nil {
 		return d, err
 	}
-	d.Hold = parseHold(hold)
+	d.Hold, d.HoldEnded = parseHold(hold), parseHoldEnded(holdEnded)
 	if attempt != "" {
 		d.PushAttempt = new(PushAttempt)
 		if err := json.Unmarshal([]byte(attempt), d.PushAttempt); err != nil {
@@ -419,6 +424,10 @@ func (x *DraftTx) UpdateDraft(d Draft) error {
 		return fmt.Errorf("store: hold note of draft %d: %w", d.ID, err)
 	}
 	if closed {
+		// A14 Teil 1 (b): Ende des Haltens endet mit dem Schließen.
+		if _, err := x.tx.ExecContext(x.ctx, `DELETE FROM meta WHERE key = ?`, holdEndedKey(d.ID)); err != nil {
+			return fmt.Errorf("store: hold end note of draft %d: %w", d.ID, err)
+		}
 		// A10 Teil 2: Der Vermerk zum geplanten Senden endet in derselben
 		// Transaktion, die den Entwurf schließt (alle Wege).
 		return x.deleteScheduled(d.ID)
