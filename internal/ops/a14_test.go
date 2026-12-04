@@ -231,3 +231,24 @@ func TestA14SentDetectedBy(t *testing.T) {
 		t.Fatalf("open draft: %q", g.SentDetectedBy)
 	}
 }
+
+// A14 Teil 2 (b): drafts.get nennt closed_reason copy_trashed mit Satz.
+func TestA14ClosedReasonCopyTrashed(t *testing.T) {
+	e := newHoldEnv(t)
+	ctx := context.Background()
+	out := e.create(t, assistant, map[string]any{"subject": "Papierkorb"})
+	closed := e.clock.Add(time.Minute)
+	e.exec(t, `UPDATE drafts SET status = 'abandoned', closed_at = ? WHERE id = ?`, closed.UnixMilli(), out.DraftID)
+	if err := e.st.DraftTx(ctx, func(x *store.DraftTx) error {
+		_, err := x.AppendAudit(audit.Event{TS: closed, ActorType: audit.ActorSystem, KeyID: "system", Operation: drafts.OpCopyGoneDetected,
+			ParamsRedacted: json.RawMessage(`{"trash_message_id":5}`), Targets: []string{"draft:" + strconv.FormatInt(out.DraftID, 10)},
+			Result: audit.ResultOK, Reason: drafts.ReasonCopyTrashed})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	g := e.must(t, assistant, "drafts.get", map[string]any{"draft_id": out.DraftID}).(DraftDetail)
+	if g.ClosedReason != drafts.ReasonCopyTrashed || g.ClosedNote != closedNoteCopyTrashed || g.SentDetectedBy != "" {
+		t.Fatalf("closed_reason %q, note %q", g.ClosedReason, g.ClosedNote)
+	}
+}

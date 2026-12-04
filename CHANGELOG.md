@@ -14,6 +14,7 @@ Auftrag A14 (04.12.2026, Zweig `claude/exciting-turing-a2k564`, Basis `main` `9a
 
 - **Hinweis `similar_sent`** (Teil 1 (e)): `drafts.create` und `drafts.update` mit geändertem Inhalt nennen in `warnings` eine in den letzten 24 Stunden gesendete Nachricht mit denselben Empfängern, demselben Betreff und fast demselben Text (lokale ID und Zeit). Nur ein Hinweis.
 - **`sent_detected_by` in `drafts.get`** (Teil 2 (a)): Bei `sent_by_human` steht der Weg der Erkennung (`message_id`, `fallback`, `thread`, `subject`, `scheduled`) oder `mark_sent`, gelesen aus dem Audit; `draft show` nennt ihn in der Zeile `closed:`.
+- **Kopie im Papierkorb → `copy_trashed`** (Teil 2 (b), Befund B5): Löscht der Mensch einen Entwurf im Mailprogramm und liegt die aktuelle Kopie (Message-ID und Inhalts-Hash) im Papierkorb, schließt der zweite vollständige Lauf danach den Entwurf als `abandoned` mit `closed_reason: "copy_trashed"`, statt 24 Stunden auf „Kopie weg“ zu warten. Nie, wenn eine Postfach-Aktion mit Ergebnis `ok` die Kopie dorthin gelegt hat. Sync-Zeile und `draft_check.copy_trashed`.
 
 #### Fixed
 

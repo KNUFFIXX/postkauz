@@ -255,6 +255,10 @@ func (e *Engine) checkDrafts(ctx context.Context, o drafts.CheckOptions) (*draft
 		e.log().Info("drafts replaced by an own reply in the thread; now abandoned", "count", rep.ReplacedInThread,
 			"draft_ids", rep.ReplacedDraftIDs)
 	}
+	if rep.CopyTrashed > 0 {
+		e.log().Info("drafts with the copy moved to the trash in the mail client; now abandoned", "count", rep.CopyTrashed,
+			"draft_ids", rep.CopyTrashedDraftIDs)
+	}
 	if rep.CopyGone > 0 {
 		e.log().Info("drafts with the copy gone for longer than copy_gone_after; now abandoned", "count", rep.CopyGone,
 			"draft_ids", rep.CopyGoneDraftIDs)

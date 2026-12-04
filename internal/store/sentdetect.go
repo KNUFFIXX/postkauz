@@ -621,7 +621,7 @@ func (s *SQLite) DraftClosedBy(ctx context.Context, draftID int64, closedAt time
 	err = s.db.QueryRowContext(ctx, `SELECT operation, COALESCE(reason, ''), params_redacted, COALESCE(api_key_id, '') FROM audit_events
 		WHERE ts BETWEEN ? AND ?
 		AND operation IN ('drafts.replaced_detected', 'drafts.copy_gone_detected', 'drafts.supersede', 'drafts.discard') AND result = 'ok'
-		AND reason IN ('replaced', 'copy_gone', 'superseded_by_draft', 'discarded')
+		AND reason IN ('replaced', 'copy_gone', 'copy_trashed', 'superseded_by_draft', 'discarded')
 		AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(audit_events.targets) THEN audit_events.targets ELSE '[]' END)
 		WHERE value = ?)
 		AND (operation != 'drafts.supersede' OR (json_valid(params_redacted) AND json_extract(params_redacted, '$.draft_id') = ?))

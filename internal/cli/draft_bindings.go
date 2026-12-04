@@ -633,6 +633,10 @@ func renderDraftShow(w io.Writer, out any) error {
 		// A07 Teil 4: Auffangregel; der Versand wurde nicht erkannt.
 		fmt.Fprintf(w, "closed:      %s, abandoned: copy gone from the Drafts folder since %s (copy_gone); "+
 			"no sent message was detected, it may or may not have been sent\n", o.ClosedAt, o.CopyMissingSince)
+	case drafts.ReasonCopyTrashed:
+		// A14 Teil 2 (b): der Mensch hat die Kopie in den Papierkorb gelegt.
+		fmt.Fprintf(w, "closed:      %s, abandoned: the copy in the Drafts folder was moved to the trash in the mail client "+
+			"(copy_trashed); no sent message was detected\n", o.ClosedAt)
 	case "":
 		if o.Status != string(drafts.StatusSentByHuman) {
 			break

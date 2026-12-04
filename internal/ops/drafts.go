@@ -1874,7 +1874,7 @@ func DraftsGet(d Deps) Operation {
     "created_at": {"type": "string", "format": "date-time"}, "updated_at": {"type": "string", "format": "date-time"},
     "closed_at": {"type": "string", "format": "date-time"}, "sent_message_id": {"type": "integer"},
     "sent_detected_by": {"type": "string", "enum": ["message_id", "fallback", "thread", "subject", "scheduled", "mark_sent"], "description": "how the draft came to count as sent (way of the sync, or mark_sent by the human); missing if not sent or no longer in the audit log"},
-    "closed_reason": {"type": "string", "enum": ["replaced", "copy_gone", "superseded_by_draft", "discarded"], "description": "why the draft was closed: replaced = an own reply in the thread replaced it (status abandoned, its text was not sent); copy_gone = its copy was gone from the Drafts folder for longer than [draft] copy_gone_after and no way detected a sent message (status abandoned; it may or may not have been sent); superseded_by_draft = a newer draft of the same key replaced it (drafts.supersede, its unchanged copy is queued for the trash; see closed_note); discarded = the key that wrote it discarded it (drafts.discard; not sent; see closed_note)"},
+    "closed_reason": {"type": "string", "enum": ["replaced", "copy_gone", "copy_trashed", "superseded_by_draft", "discarded"], "description": "why the draft was closed: replaced = an own reply in the thread replaced it (status abandoned, its text was not sent); copy_gone = its copy was gone from the Drafts folder for longer than [draft] copy_gone_after and no way detected a sent message (status abandoned; it may or may not have been sent); copy_trashed = the human moved its current copy from the Drafts folder to the trash in the mail client (status abandoned; no sent message was detected); superseded_by_draft = a newer draft of the same key replaced it (drafts.supersede, its unchanged copy is queued for the trash; see closed_note); discarded = the key that wrote it discarded it (drafts.discard; not sent; see closed_note)"},
     "superseded_by_draft_id": {"type": "integer", "description": "the newer draft (closed_reason superseded_by_draft)"},
     "supersede_action_id": {"type": "integer", "description": "the mailbox action that moves the unchanged copy to the trash (closed_reason superseded_by_draft; action show <id>)"},
     "replaced_by_message_id": {"type": "integer", "description": "local id of the own reply that replaced the draft (closed_reason replaced)"},
@@ -2089,6 +2089,9 @@ const (
 	closedNoteReplaced = "an own reply in the thread replaced this draft; this text was not sent"
 	closedNoteCopyGone = "the copy was gone from the Drafts folder for longer than [draft] copy_gone_after; " +
 		"no sent message was detected, so it is not known whether it was sent"
+	// A14 Teil 2 (b).
+	closedNoteCopyTrashed = "the copy in the Drafts folder was moved to the trash in the mail client; " +
+		"no sent message was detected"
 	closedNoteSuperseded = "a newer draft replaced this draft (drafts.supersede); its unchanged copy is queued for the trash " +
 		"(see supersede_action_id; a running sync --watch moves it within 10 s)"
 	// A11 Teil 2: drafts.discard.
@@ -2120,6 +2123,8 @@ func (o *draftOps) closedReason(ctx context.Context, dr store.Draft, out *DraftD
 		out.ClosedReason, out.ReplacedByMessageID, out.ClosedNote = drafts.ReasonReplaced, p.Reply, closedNoteReplaced
 	case drafts.ReasonCopyGone:
 		out.ClosedReason, out.CopyMissingSince, out.ClosedNote = drafts.ReasonCopyGone, p.MissingSince, closedNoteCopyGone
+	case drafts.ReasonCopyTrashed:
+		out.ClosedReason, out.ClosedNote = drafts.ReasonCopyTrashed, closedNoteCopyTrashed
 	case drafts.ReasonSupersededByDraft:
 		out.ClosedReason, out.SupersededByDraftID, out.SupersedeActionID, out.ClosedNote = drafts.ReasonSupersededByDraft, p.By,
 			p.Action, closedNoteSuperseded
