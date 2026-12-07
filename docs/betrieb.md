@@ -322,7 +322,8 @@ Einschalten (nach der Abnahme D21, [abnahme_D21.md](abnahme_D21.md) Abschnitt �
 
 1. **`[output]` vorher aus `config.toml` nehmen** (rc12 startet mit dem Schlüssel nicht; das betrifft jede Aufgabe und den MCP-Server der Claude-App). Unter rc12 stehen die Zeiten wieder in UTC mit `Z`.
 2. **Sperre von `copy_trashed`** (A15 Teil 0 (b)): rc12 sperrt `copy_trashed` nur bei einem Ziel einer Aktion `trash` mit Ergebnis `ok`; ein abgebrochener `messages.trash` (Ziel ohne Ergebnis oder `not_found`) kann unter rc12 wieder einen Entwurf mittelbar als `copy_trashed` schließen.
-3. **Aktionen:** A15 legt keine neue Herkunft an; rc12 führt alle offenen Aktionen aus, die rc13 angelegt hat.
+3. **Doppelzeile bei eigenen gesendeten Mails** (A15 Teil 2): Unter rc12 bekommt eine aus einem PostKauz-Entwurf gesendete Mail nach „Stern weg und neu“ zwischen zwei Läufen wieder eine zweite Zeile (Suche doppelt, `duplicate_groups` steigt; nichts geht verloren). Zeilen, die rc13 schon richtig verknüpft hat, bleiben.
+4. **Aktionen:** A15 legt keine neue Herkunft an; rc12 führt alle offenen Aktionen aus, die rc13 angelegt hat.
 
 ### 1.8 Zusammenspiel mit dem Audit-Export
 

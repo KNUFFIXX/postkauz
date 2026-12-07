@@ -18,6 +18,7 @@ Auftrag A15 (07.12.2026, Zweig `claude/elegant-bell-ctewpd`, Basis `main` `144f1
 
 - **`copy_trashed` trotz abgebrochener Aktion `trash`** (Teil 0 (b), K1 der Gegenprüfung von A14): Brach die Verbindung nach dem MOVE eines freigegebenen `messages.trash` ab, blieb das Ziel ohne Ergebnis bzw. wurde `not_found`, und der nächste Lauf schloss den Entwurf mittelbar als `copy_trashed`. Jetzt sperren auch `not_found` und ein Ziel ohne Ergebnis einer Aktion `queued`/`running`; es bleibt bei „Kopie weg“.
 - **Fehler trotz gespeichertem Entwurf** (Teil 0 (c), K3): Scheiterte nur die Prüfung `similar_sent`, meldeten `drafts.create`/`drafts.update` einen Fehler, obwohl der Entwurf gespeichert war (eine Wiederholung legte ihn doppelt an). Jetzt Erfolg ohne Hinweis, ein Eintrag im Log (Entwurfs-ID und Fehlerart, kein Inhalt).
+- **Zweite Zeile bei eigenen gesendeten Mails nach „Stern weg und neu“** (Teil 2, W1 der Gegenprüfung von A14): Die Entwurfs-Ausnahme aus A14 Teil 3 (a) galt für jede Nachricht mit der Message-ID irgendeines PostKauz-Entwurfs, auch eines längst gesendeten. Jetzt zählt die Message-ID nur bei einem offenen Entwurf (`notDraftCopyCond`); der Schutz nach `drafts.update` bleibt. Bekannte Grenze: gesendet und Stern weg und neu zwischen denselben zwei Läufen ([cli.md](docs/cli.md), `duplicate_groups`).
 
 #### Changed
 
