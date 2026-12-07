@@ -130,7 +130,7 @@ func (s *Service) Supersede(ctx context.Context, r SupersedeRequest) (SupersedeR
 			}
 			if humanHold(old) {
 				// A13 Teil 1 (a), W-B: der alte ist vom Menschen gehalten.
-				return humanHoldDenied(old)
+				return s.humanHoldDenied(old)
 			}
 		}
 		if Status(nw.Status).Closed() {
@@ -140,14 +140,14 @@ func (s *Service) Supersede(ctx context.Context, r SupersedeRequest) (SupersedeR
 			// A13 Teil 1 (d): Sonst käme die Kopie des alten in den
 			// Papierkorb, ohne dass eine gleichwertige Fassung im
 			// Entwürfe-Ordner liegt.
-			return denied(ReasonSuccessorHeld, "the new draft %d is held until %s; supersede after it is in the Drafts folder", nw.ID, heldText(nw))
+			return denied(ReasonSuccessorHeld, "the new draft %d is held until %s; supersede after it is in the Drafts folder", nw.ID, s.heldText(nw))
 		}
 		if !nw.CreatedAt.After(old.CreatedAt) {
 			return denied(ReasonSuccessorNotNewer, "draft %d is not newer than draft %d", nw.ID, old.ID)
 		}
 		// A10 Teil 2: geplant hat Vorrang vor copy_missing.
 		if !Status(old.Status).Closed() {
-			if err := checkScheduled(x, old.ID); err != nil {
+			if err := s.checkScheduled(x, old.ID); err != nil {
 				return err
 			}
 		}
@@ -174,7 +174,7 @@ func (s *Service) Supersede(ctx context.Context, r SupersedeRequest) (SupersedeR
 		// Nachtrag 1 zu A07, B4: Läuft noch eine Ablage (offener Versuch
 		// oder eine neue Kopie wartet), ist unklar, welche Kopie im Ordner
 		// liegt; dann nicht.
-		if n := AttemptFailureNote(old.PushAttempt); n != "" {
+		if n := AttemptFailureNoteIn(s.OutputZone, old.PushAttempt); n != "" {
 			// A13 Teil 4 (c).
 			return denied(ReasonPushInProgress, "draft %d: %s; PostKauz tries again with the next sync; "+
 				"the human can close it now (postkauz draft abandon %d)", old.ID, n, old.ID)

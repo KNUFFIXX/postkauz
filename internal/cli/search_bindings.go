@@ -14,6 +14,7 @@ import (
 
 	"github.com/KNUFFIXX/postkauz/internal/ops"
 	"github.com/KNUFFIXX/postkauz/internal/secrets"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // --- search (S1.7) --------------------------------------------------------------
@@ -197,7 +198,7 @@ func renderSearch(w io.Writer, out any) error {
 		for _, h := range o.Hits {
 			date := ""
 			if t, err := time.Parse(time.RFC3339, h.Date); err == nil {
-				date = t.Local().Format("2006-01-02 15:04")
+				date = timefmt.Text(t).Format("2006-01-02 15:04")
 			}
 			subject := cut(h.Subject, 80)
 			if h.HasAttachments {
@@ -247,7 +248,7 @@ func stateMarks(roles []string, scheduledFor string) string {
 	if scheduledFor != "" {
 		at := scheduledFor
 		if t, err := time.Parse(time.RFC3339, scheduledFor); err == nil {
-			at = t.Local().Format("2006-01-02 15:04")
+			at = timefmt.Text(t).Format("2006-01-02 15:04")
 		}
 		out += " [scheduled " + at + "]"
 	}

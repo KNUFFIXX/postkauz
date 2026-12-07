@@ -9,6 +9,7 @@ import (
 
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/retention"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // Löschkonzept (S3.4, E8): retention.purge und blobs.gc. Beide nur für den
@@ -152,7 +153,7 @@ func RetentionPurge(d Deps) Operation {
 			}
 			cutoff = minTime(cutoff, at)
 			o := retention.PurgeOptions{Cutoff: cutoff, DryRun: call.DryRun}
-			out := RetentionPurgeOutput{OlderThan: older, Cutoff: cutoff.UTC().Format(time.RFC3339), DryRun: call.DryRun}
+			out := RetentionPurgeOutput{OlderThan: older, Cutoff: timefmt.Format(cutoff.UTC(), time.RFC3339), DryRun: call.DryRun}
 			if in.Account != "" {
 				a, err := d.Accounts.AccountByName(ctx, in.Account)
 				if err != nil {

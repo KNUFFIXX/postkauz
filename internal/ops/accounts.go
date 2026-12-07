@@ -20,6 +20,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/provider"
 	"github.com/KNUFFIXX/postkauz/internal/secrets"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // AccountInfo ist die Ausgabe von accounts.list je Konto. Enthält nie
@@ -272,7 +273,7 @@ func AccountsList(repo AccountRepo) Operation {
 					info.Aliases = []string{}
 				}
 				if !a.LastSyncAt.IsZero() {
-					info.LastSyncAt = a.LastSyncAt.UTC().Format(time.RFC3339)
+					info.LastSyncAt = timefmt.Format(a.LastSyncAt.UTC(), time.RFC3339)
 				}
 				out.Accounts = append(out.Accounts, info)
 			}

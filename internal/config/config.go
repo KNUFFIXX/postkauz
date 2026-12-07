@@ -69,6 +69,8 @@ type Config struct {
 	Retention Retention `toml:"retention"`
 	// HTTP: Abschnitt [http] (seit T5, ADR-010: mcp --http).
 	HTTP HTTP `toml:"http"`
+	// Output: Abschnitt [output] (seit A15 Teil 1): Zeitzone der Ausgaben.
+	Output Output `toml:"output"`
 	// HTTPErr: Fehler in [http] beim Laden (unbekannter Schlüssel unter
 	// http., falscher Typ, Prüfung von CheckHTTP; Nachbesserung T5,
 	// Punkt 9h, und zweite Nachbesserung, Punkt 5a). Er hält
@@ -274,6 +276,60 @@ const (
 	DefaultCopyGoneAfter = 24 * time.Hour
 	MinCopyGoneAfter     = time.Hour
 )
+
+// Output ist der Abschnitt [output] (A15 Teil 1).
+type Output struct {
+	// TimeZone: Zeitzone aller Zeitstempel in Ausgaben von CLI (Text und
+	// --json) und MCP. Fehlt der Schlüssel oder ist er "UTC", bleibt alles
+	// wie bisher; "Local" nimmt die Zeitzone des Rechners, sonst ein
+	// IANA-Name ("Europe/Berlin"). Gespeichert wird weiter UTC.
+	TimeZone OutputTimeZone `toml:"time_zone"`
+}
+
+// OutputTimeZone ist der Wert von [output] time_zone (A15 Teil 1).
+type OutputTimeZone struct {
+	// Name wie in der Datei ("" = nicht gesetzt).
+	Name string
+	// Loc: die Zone der Ausgaben; nil = keine (Schlüssel fehlt oder "UTC",
+	// Verhalten wie vor A15).
+	Loc *time.Location
+}
+
+// UnmarshalTOML liest nur Zeichenketten: "UTC", "Local" oder einen
+// IANA-Namen. Ein unbekannter Name ist ein Fehler beim Start (die
+// Zeitzonendaten liegen im Programm, time/tzdata in cmd/postkauz).
+func (z *OutputTimeZone) UnmarshalTOML(v any) error {
+	const hint = `use "UTC", "Local" or an IANA name such as "Europe/Berlin"`
+	x, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("output.time_zone must be a string: %s", hint)
+	}
+	name := strings.TrimSpace(x)
+	switch {
+	case name == "":
+		return fmt.Errorf("output.time_zone is empty: %s (or leave the key out)", hint)
+	case strings.EqualFold(name, "UTC"):
+		z.Name, z.Loc = "UTC", nil
+		return nil
+	case strings.EqualFold(name, "Local"):
+		z.Name, z.Loc = "Local", time.Local
+		return nil
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return fmt.Errorf("output.time_zone %q is not a known time zone: %s", name, hint)
+	}
+	z.Name, z.Loc = name, loc
+	return nil
+}
+
+// String nennt die Zone wie in doctor ("UTC" ohne Schlüssel).
+func (z OutputTimeZone) String() string {
+	if z.Name == "" {
+		return "UTC"
+	}
+	return z.Name
+}
 
 // CopyGoneAfter ist der Wert von [draft] copy_gone_after (A07 Teil 4).
 type CopyGoneAfter struct {

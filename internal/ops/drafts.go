@@ -23,6 +23,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/mimeparse"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // Entwürfe im Register (S2.3, A02 E1–E3, E6, E7, E9–E11). Die Handler
@@ -281,7 +282,7 @@ func remoteNoteInfo(d store.Draft, in noteInfo) string {
 
 // ScheduledNote ist remote_note eines geplanten Entwurfs (A10 Teil 2).
 func ScheduledNote(at time.Time) string {
-	return "scheduled in the mail client for " + at.UTC().Format(time.RFC3339) + "; not sent yet"
+	return "scheduled in the mail client for " + timefmt.Format(at.UTC(), time.RFC3339) + "; not sent yet"
 }
 
 // RestoredNote ist der Satz zu einer zurückgeholten Kopie (A13 Teil 3 (b)).
@@ -546,7 +547,7 @@ func parseHoldUntil(v *string, loc *time.Location, now time.Time) (*drafts.HoldC
 
 // HeldNote ist remote_note eines gehaltenen Entwurfs (A13 Teil 1 (e)).
 func HeldNote(until time.Time) string {
-	return "held until " + until.UTC().Format(time.RFC3339) + "; not in the Drafts folder yet; PostKauz puts it there at that time (nothing is sent)"
+	return "held until " + timefmt.Format(until.UTC(), time.RFC3339) + "; not in the Drafts folder yet; PostKauz puts it there at that time (nothing is sent)"
 }
 
 // draftIDInput ist die Eingabe der Operationen mit nur einem Entwurf.

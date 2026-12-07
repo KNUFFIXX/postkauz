@@ -29,6 +29,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/retention"
 	"github.com/KNUFFIXX/postkauz/internal/secrets"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // openSecrets ist in Tests ersetzbar (Schlüsselbund im Speicher).
@@ -111,6 +112,17 @@ func newApp(version string, stdin io.Reader, stdout, stderr io.Writer) *app {
 	return a
 }
 
+// setOutputZone stellt die Zone der Ausgaben aus [output] time_zone ein
+// (A15 Teil 1); ohne Schlüssel, mit "UTC" oder bei einem Ladefehler keine
+// (Verhalten wie vor A15).
+func (a *app) setOutputZone() {
+	var loc *time.Location
+	if a.cfgErr == nil {
+		loc = a.cfg.Output.TimeZone.Loc
+	}
+	timefmt.SetZone(loc)
+}
+
 func parseLevel(s string) slog.Level {
 	switch s {
 	case "debug":
@@ -132,6 +144,7 @@ func (a *app) open(ctx context.Context) (*ops.Executor, error) {
 	if a.cfgErr != nil {
 		return nil, a.cfgErr
 	}
+	a.setOutputZone()
 	if err := config.EnsureDataDir(a.paths); err != nil {
 		return nil, err
 	}
@@ -206,6 +219,7 @@ func (a *app) open(ctx context.Context) (*ops.Executor, error) {
 		Importer: newImporter(st, blobs, a.log, a.extractor()), Search: st, Extractor: a.extractor(), ExtractRetry: st,
 		Keys: st, Audit: st, AuditExportDir: a.cfg.Audit.ExportDir, MaxChars: a.policy.MaxChars(),
 		Drafts: &drafts.Service{Store: st, ApprovalTTL: a.cfg.Draft.ApprovalTTL, CopyGoneAfter: a.cfg.Draft.CopyGoneAfter.Effective(),
+			OutputZone:     a.cfg.Output.TimeZone.Loc,
 			PreviousCopies: a.cfg.Draft.PreviousCopies, PolicyVersion: a.policyVersion},
 		DraftBlobs: blobs,
 		Draft: ops.DraftConfig{AttachDir: a.paths.AttachDir, AttachGuard: guard, MaxAttachmentBytes: a.cfg.Draft.MaxAttachmentBytes,

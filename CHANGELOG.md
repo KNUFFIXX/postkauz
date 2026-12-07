@@ -10,6 +10,10 @@ Auftrag A15 (07.12.2026, Zweig `claude/elegant-bell-ctewpd`, Basis `main` `144f1
 
 **Vermerk (Teil 0 (a)):** Abnahme D20 am 04.12.2026 auf dem Büro-PC mit Build 0.3.0-rc12: Teil A 34 OK, 0 FAIL, 0 WARN, 0 SKIP (Dauerbetrieb etwa 5 Minuten aus; 3.1i las 206 und 10 Entwürfe, ein Altfall von B1 über `fallback`); Teil B im ersten Lauf 18 OK, 1 FAIL (B.1d, Probe-Mail nicht in der Frist gesendet, Bedienung), 1 WARN (B.2f), 1 SKIP (B.4); B.1 wiederholt, Abbruch durch einen Fehler des Skripts (`Get-AddrSet` bei leerem Feld), von Hand über MCP nachgestellt: N und H blieben `draft`/`pushed`. Gmail löscht einen im Webmail verworfenen Entwurf endgültig, `copy_trashed` ist am echten Postfach nicht belegt. Doppelgruppen: Konto 1: 6, Konto 2: 0, Konto 3: 0. 0.3.0-rc12 im Dauerbetrieb; `main` = `144f1f5`, Tag `v0.3.0-rc12` an `f0eeac2` mit Release (Vorabversion, zwölf Dateien; `git ls-remote --tags` und Release-Seite, 07.12.2026).
 
+#### Added
+
+- **`[output] time_zone`** (Teil 1, Befund B8 aus A14): `"UTC"` (wie ohne Schlüssel, Byte für Byte), `"Local"` oder ein IANA-Name (`"Europe/Berlin"`). Mit Schlüssel stehen alle Zeitstempel der Ausgaben mit dem Abstand der Zone (`2026-11-30T05:40:25+01:00` statt `…04:40:25Z`): `--json`, MCP, Text der CLI, `doctor` (neu `output_time_zone`), Zeilen von `sync --watch`, `remote_note` und Ablehnungstexte mit Zeit; bei `mail_audit_log` nur `ts`. Gespeichert wird weiter UTC (Audit-Parameter, Audit-Export, Vermerke in `meta`, Sicherungen, Extrakt-Text, Export). Die Zeitzonendaten liegen im Programm (`time/tzdata`). Ein unbekannter Name hält den Start auf. **0.3.0-rc12 startet mit dem Schlüssel nicht** ([betrieb.md](docs/betrieb.md) 1.7g).
+
 #### Fixed
 
 - **`copy_trashed` trotz abgebrochener Aktion `trash`** (Teil 0 (b), K1 der Gegenprüfung von A14): Brach die Verbindung nach dem MOVE eines freigegebenen `messages.trash` ab, blieb das Ziel ohne Ergebnis bzw. wurde `not_found`, und der nächste Lauf schloss den Entwurf mittelbar als `copy_trashed`. Jetzt sperren auch `not_found` und ein Ziel ohne Ergebnis einer Aktion `queued`/`running`; es bleibt bei „Kopie weg“.
