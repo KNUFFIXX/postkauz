@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/mimeparse"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // Entwürfe im Register (S2.3, A02 E1–E3, E6, E7, E9–E11). Die Handler
@@ -280,7 +282,7 @@ func remoteNoteInfo(d store.Draft, in noteInfo) string {
 
 // ScheduledNote ist remote_note eines geplanten Entwurfs (A10 Teil 2).
 func ScheduledNote(at time.Time) string {
-	return "scheduled in the mail client for " + at.UTC().Format(time.RFC3339) + "; not sent yet"
+	return "scheduled in the mail client for " + timefmt.Format(at.UTC(), time.RFC3339) + "; not sent yet"
 }
 
 // RestoredNote ist der Satz zu einer zurückgeholten Kopie (A13 Teil 3 (b)).
@@ -397,10 +399,21 @@ type draftOps struct {
 	blobs    BlobStore
 	cfg      DraftConfig
 	check    DraftChecker
+	// log nimmt Fehler auf, die eine Antwort nicht scheitern lassen
+	// (A15 Teil 0 (c): Prüfung similar_sent); nil = keine.
+	log *slog.Logger
+	// similarSent ist die Prüfung „ähnliche gesendete Nachricht“
+	// (Standard svc.SimilarSent; Tests setzen einen Fehler ein, weil
+	// drafts.Service.Store der konkrete *store.SQLite ist).
+	similarSent func(context.Context, store.Draft) (drafts.SimilarSentMessage, bool, error)
 }
 
 func newDraftOps(d Deps) *draftOps {
-	return &draftOps{svc: d.Drafts, accounts: d.Accounts, msgs: d.Messages, blobs: d.DraftBlobs, cfg: d.Draft, check: d.DraftCheck}
+	o := &draftOps{svc: d.Drafts, accounts: d.Accounts, msgs: d.Messages, blobs: d.DraftBlobs, cfg: d.Draft, check: d.DraftCheck, log: d.Log}
+	if d.Drafts != nil {
+		o.similarSent = d.Drafts.SimilarSent
+	}
+	return o
 }
 
 // as liefert den Dienst für einen Aufruf: Übergänge mit Akteur des
@@ -534,7 +547,7 @@ func parseHoldUntil(v *string, loc *time.Location, now time.Time) (*drafts.HoldC
 
 // HeldNote ist remote_note eines gehaltenen Entwurfs (A13 Teil 1 (e)).
 func HeldNote(until time.Time) string {
-	return "held until " + until.UTC().Format(time.RFC3339) + "; not in the Drafts folder yet; PostKauz puts it there at that time (nothing is sent)"
+	return "held until " + timefmt.Format(until.UTC(), time.RFC3339) + "; not in the Drafts folder yet; PostKauz puts it there at that time (nothing is sent)"
 }
 
 // draftIDInput ist die Eingabe der Operationen mit nur einem Entwurf.
@@ -1209,8 +1222,14 @@ func (o *draftOps) writeOutput(ctx context.Context, acc string, res drafts.Resul
 	}
 	if res.Changed {
 		// A14 Teil 1 (e): neu angelegt oder Inhalt geändert.
-		if m, ok, err := o.svc.SimilarSent(ctx, d); err != nil {
-			return DraftsWriteOutput{}, err
+		// A15 Teil 0 (c): Der Entwurf ist schon gespeichert; scheitert nur
+		// diese Prüfung, bleibt die Antwort ein Erfolg ohne Hinweis (sonst
+		// legte eine Wiederholung den Entwurf doppelt an). Ins Log nur
+		// Fehlerart und Entwurfs-ID, kein Inhalt.
+		if m, ok, err := o.similarSent(ctx, d); err != nil {
+			if o.log != nil {
+				o.log.Warn("similar_sent check failed", "draft_id", d.ID, "error_kinds", ErrorKinds(err))
+			}
 		} else if ok {
 			out.Warnings = append(out.Warnings, SimilarSentWarning(m.ID, m.Date))
 		}

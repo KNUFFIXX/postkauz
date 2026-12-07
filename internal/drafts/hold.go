@@ -9,6 +9,7 @@ import (
 
 	"github.com/KNUFFIXX/postkauz/internal/audit"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // Vorlagedatum (A13 Teil 1, Befund B1/B3): Ein gehaltener Entwurf ist ein
@@ -95,12 +96,13 @@ func ValidateHold(until, now time.Time) string {
 	return ""
 }
 
-// heldText ist das Vorlagedatum für Meldungen (RFC 3339, UTC).
-func heldText(d store.Draft) string {
+// heldText ist das Vorlagedatum für Meldungen (RFC 3339, UTC; mit
+// OutputZone in dieser Zone, A15 Teil 1).
+func (s *Service) heldText(d store.Draft) string {
 	if d.Hold == nil {
 		return ""
 	}
-	return d.Hold.Until.UTC().Format(time.RFC3339)
+	return timefmt.FormatIn(s.OutputZone, d.Hold.Until.UTC(), time.RFC3339)
 }
 
 // humanHold: Der Mensch hat das Halten gesetzt (by = cli); dann lehnen
@@ -111,15 +113,15 @@ func humanHold(d store.Draft) bool {
 
 // humanHoldDenied ist die Ablehnung eines Agenten an einem vom Menschen
 // gehaltenen Entwurf.
-func humanHoldDenied(d store.Draft) error {
-	return denied(ReasonChangedByOther, "draft %d is held by the human until %s; only the human changes or closes it", d.ID, heldText(d))
+func (s *Service) humanHoldDenied(d store.Draft) error {
+	return denied(ReasonChangedByOther, "draft %d is held by the human until %s; only the human changes or closes it", d.ID, s.heldText(d))
 }
 
 // holdChecks sind die Bedingungen für eine Änderung des Haltens, in dieser
 // Reihenfolge: Schlüssel, Halten des Menschen, geplant, Status, Kopie
 // (copy_in_drafts), dann laufender Versuch (push_in_progress). agent:
 // Aufruf eines Agenten mit keyID.
-func holdChecks(x *store.DraftTx, d store.Draft, agent bool, keyID string) error {
+func (s *Service) holdChecks(x *store.DraftTx, d store.Draft, agent bool, keyID string) error {
 	if agent {
 		if d.CreatedBy != keyID {
 			return denied(ReasonNotOwnDraft, "draft %d was not created with this key", d.ID)
@@ -128,11 +130,11 @@ func holdChecks(x *store.DraftTx, d store.Draft, agent bool, keyID string) error
 			return denied(ReasonChangedByOther, "draft %d was changed last by someone else; only the human closes it", d.ID)
 		}
 		if humanHold(d) {
-			return humanHoldDenied(d)
+			return s.humanHoldDenied(d)
 		}
 	}
 	if !Status(d.Status).Closed() {
-		if err := checkScheduled(x, d.ID); err != nil {
+		if err := s.checkScheduled(x, d.ID); err != nil {
 			return err
 		}
 	}
@@ -258,11 +260,11 @@ func (s *Service) CheckUpdate(ctx context.Context, id int64, agent bool, keyID s
 			return nil
 		}
 		if agent && humanHold(d) {
-			return humanHoldDenied(d)
+			return s.humanHoldDenied(d)
 		}
 		if hc == nil || (hc.Lift && !store.HoldValid(d)) {
 			return nil
 		}
-		return holdChecks(x, d, agent, keyID)
+		return s.holdChecks(x, d, agent, keyID)
 	})
 }

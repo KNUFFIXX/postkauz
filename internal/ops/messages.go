@@ -12,6 +12,7 @@ import (
 
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // MessageRepo liefert gespiegelte Nachrichten, Threads und Anhänge.
@@ -249,12 +250,12 @@ func MessagesGet(accounts AccountRepo, msgs MessageRepo, blobs BlobReader) Opera
 				}
 			}
 			if !m.DateHeader.IsZero() {
-				out.Date = m.DateHeader.Format(time.RFC3339)
+				out.Date = timefmt.Format(m.DateHeader, time.RFC3339)
 			} else if !m.InternalDate.IsZero() {
-				out.Date = m.InternalDate.Format(time.RFC3339)
+				out.Date = timefmt.Format(m.InternalDate, time.RFC3339)
 			}
 			if !m.InternalDate.IsZero() {
-				out.InternalDate = m.InternalDate.Format(time.RFC3339)
+				out.InternalDate = timefmt.Format(m.InternalDate, time.RFC3339)
 			}
 			for _, l := range m.Locations {
 				out.Mailboxes = append(out.Mailboxes, MessageLocation{Mailbox: l.Mailbox, Role: l.Role, UID: l.UID})

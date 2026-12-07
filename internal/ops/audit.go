@@ -10,6 +10,7 @@ import (
 
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // Audit lesen, exportieren, prüfen (S1.8; docs/sicherheit.md, Abschnitt 6).
@@ -56,7 +57,7 @@ type AuditEventOutput struct {
 }
 
 func auditEventOut(r store.AuditRecord) AuditEventOutput {
-	o := AuditEventOutput{ID: r.ID, TS: r.TS.UTC().Format("2006-01-02T15:04:05.000Z07:00"), Actor: string(r.ActorType), Key: r.KeyID,
+	o := AuditEventOutput{ID: r.ID, TS: timefmt.Format(r.TS.UTC(), "2006-01-02T15:04:05.000Z07:00"), Actor: string(r.ActorType), Key: r.KeyID,
 		Scope: r.Scope, Operation: r.Operation, Params: json.RawMessage(r.ParamsRedacted), Targets: r.Targets,
 		Result: string(r.Result), Reason: r.Reason, DryRun: r.DryRun, DurationMS: r.Duration.Milliseconds(),
 		PolicyVersion: r.PolicyVersion, RefID: r.RefID}

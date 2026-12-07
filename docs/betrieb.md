@@ -305,6 +305,26 @@ Beispiele (Platzhalter; Pfade wie bei der eigenen Installation):
 <Programmordner>\postkauz.exe draft list --data-dir <Datenordner> --config <Datenordner>\config.toml
 ```
 
+### 1.7g Zeitzone der Ausgaben und Rückweg von 0.3.0-rc13 auf 0.3.0-rc12 (A15)
+
+**Zeitzone der Ausgaben** (seit 0.3.0-rc13, A15 Teil 1): Ohne Einstellung stehen alle Zeitstempel in `--json` und über MCP in UTC mit `Z` (`2026-11-30T04:40:25Z`); Agenten haben solche Zeiten mehrfach als Ortszeit gelesen (eine Stunde daneben, im Sommer zwei). Mit dem Abschnitt
+
+```toml
+[output]
+time_zone = "Europe/Berlin"   # oder "Local" (Zone des Rechners) oder "UTC" (wie ohne Schlüssel)
+```
+
+stehen sie mit dem Abstand der Zone (`2026-11-30T05:40:25+01:00`, im Sommer `+02:00`): in `--json`, über MCP, im Text der CLI, in `doctor` und in den Zeilen von `sync --watch`. Gespeichert wird weiter UTC; die Parameter der Audit-Einträge, der Audit-Export und Sicherungen bleiben UTC ([cli.md](cli.md) Abschnitt 3, [mcp.md](mcp.md) Grundsatz 12). Die Zeitzonendaten liegen im Programm (Windows bringt keine mit). Ein unbekannter Name hält jedes Kommando beim Start auf (`config: …: output.time_zone "…" is not a known time zone`). **0.3.0-rc12 und älter starten mit dem Abschnitt nicht** (`unknown keys: output.time_zone`).
+
+Einschalten (nach der Abnahme D21, [abnahme_D21.md](abnahme_D21.md) Abschnitt „Nach der Abnahme“): Aufgaben anhalten (1.6), `config.toml` sichern, den Abschnitt oben ergänzen, `postkauz.exe doctor` (startet, Zeile `output time zone: Europe/Berlin`, keine neue Warnung), alle Aufgaben wieder starten (auch `mcp --http`), die Claude-App neu starten (sie startet den stdio-MCP-Server mit der alten Einstellung), Probe `postkauz.exe draft show <ID> --json` → `created_at` mit `+01:00` bzw. `+02:00`. Rückgängig: Abschnitt entfernen, dieselben Neustarts.
+
+**Rückweg auf 0.3.0-rc12** (`postkauz-rc12.exe`): kein Schema-Upgrade (Schema 22), keine neue Herkunft einer Aktion, kein neuer Vermerk in `meta`. Zu beachten:
+
+1. **`[output]` vorher aus `config.toml` nehmen** (rc12 startet mit dem Schlüssel nicht; das betrifft jede Aufgabe und den MCP-Server der Claude-App). Unter rc12 stehen die Zeiten wieder in UTC mit `Z`.
+2. **Sperre von `copy_trashed`** (A15 Teil 0 (b)): rc12 sperrt `copy_trashed` nur bei einem Ziel einer Aktion `trash` mit Ergebnis `ok`; ein abgebrochener `messages.trash` (Ziel ohne Ergebnis oder `not_found`) kann unter rc12 wieder einen Entwurf mittelbar als `copy_trashed` schließen.
+3. **Doppelzeile bei eigenen gesendeten Mails** (A15 Teil 2): Unter rc12 bekommt eine aus einem PostKauz-Entwurf gesendete Mail nach „Stern weg und neu“ zwischen zwei Läufen wieder eine zweite Zeile (Suche doppelt, `duplicate_groups` steigt; nichts geht verloren). Zeilen, die rc13 schon richtig verknüpft hat, bleiben.
+4. **Aktionen:** A15 legt keine neue Herkunft an; rc12 führt alle offenen Aktionen aus, die rc13 angelegt hat.
+
 ### 1.8 Zusammenspiel mit dem Audit-Export
 
 Beide Aufgaben vertragen sich: Der Audit-Export liest nur das Audit und schreibt Dateien an den zweiten Ort; der Dauer-Sync hält nur die Sperren der Konten. Richte den Export ein, wie im README („Daily audit export“) beschrieben, mit **denselben** Pfaden:
