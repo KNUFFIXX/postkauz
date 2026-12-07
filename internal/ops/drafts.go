@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -397,10 +398,21 @@ type draftOps struct {
 	blobs    BlobStore
 	cfg      DraftConfig
 	check    DraftChecker
+	// log nimmt Fehler auf, die eine Antwort nicht scheitern lassen
+	// (A15 Teil 0 (c): Prüfung similar_sent); nil = keine.
+	log *slog.Logger
+	// similarSent ist die Prüfung „ähnliche gesendete Nachricht“
+	// (Standard svc.SimilarSent; Tests setzen einen Fehler ein, weil
+	// drafts.Service.Store der konkrete *store.SQLite ist).
+	similarSent func(context.Context, store.Draft) (drafts.SimilarSentMessage, bool, error)
 }
 
 func newDraftOps(d Deps) *draftOps {
-	return &draftOps{svc: d.Drafts, accounts: d.Accounts, msgs: d.Messages, blobs: d.DraftBlobs, cfg: d.Draft, check: d.DraftCheck}
+	o := &draftOps{svc: d.Drafts, accounts: d.Accounts, msgs: d.Messages, blobs: d.DraftBlobs, cfg: d.Draft, check: d.DraftCheck, log: d.Log}
+	if d.Drafts != nil {
+		o.similarSent = d.Drafts.SimilarSent
+	}
+	return o
 }
 
 // as liefert den Dienst für einen Aufruf: Übergänge mit Akteur des
@@ -1209,8 +1221,14 @@ func (o *draftOps) writeOutput(ctx context.Context, acc string, res drafts.Resul
 	}
 	if res.Changed {
 		// A14 Teil 1 (e): neu angelegt oder Inhalt geändert.
-		if m, ok, err := o.svc.SimilarSent(ctx, d); err != nil {
-			return DraftsWriteOutput{}, err
+		// A15 Teil 0 (c): Der Entwurf ist schon gespeichert; scheitert nur
+		// diese Prüfung, bleibt die Antwort ein Erfolg ohne Hinweis (sonst
+		// legte eine Wiederholung den Entwurf doppelt an). Ins Log nur
+		// Fehlerart und Entwurfs-ID, kein Inhalt.
+		if m, ok, err := o.similarSent(ctx, d); err != nil {
+			if o.log != nil {
+				o.log.Warn("similar_sent check failed", "draft_id", d.ID, "error_kinds", ErrorKinds(err))
+			}
 		} else if ok {
 			out.Warnings = append(out.Warnings, SimilarSentWarning(m.ID, m.Date))
 		}
