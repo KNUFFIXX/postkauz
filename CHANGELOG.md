@@ -4,6 +4,21 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); Versionier
 
 ## [Unreleased]
 
+### 0.3.0-rc13 (in Arbeit) – Auftrag A15 „Alltag 8: Zeiten mit Ortsbezug, Doppelzeile bei eigenen gesendeten Mails, Restfunde aus A14“
+
+Auftrag A15 (07.12.2026, Zweig `claude/elegant-bell-ctewpd`, Basis `main` `144f1f5`).
+
+**Vermerk (Teil 0 (a)):** Abnahme D20 am 04.12.2026 auf dem Büro-PC mit Build 0.3.0-rc12: Teil A 34 OK, 0 FAIL, 0 WARN, 0 SKIP (Dauerbetrieb etwa 5 Minuten aus; 3.1i las 206 und 10 Entwürfe, ein Altfall von B1 über `fallback`); Teil B im ersten Lauf 18 OK, 1 FAIL (B.1d, Probe-Mail nicht in der Frist gesendet, Bedienung), 1 WARN (B.2f), 1 SKIP (B.4); B.1 wiederholt, Abbruch durch einen Fehler des Skripts (`Get-AddrSet` bei leerem Feld), von Hand über MCP nachgestellt: N und H blieben `draft`/`pushed`. Gmail löscht einen im Webmail verworfenen Entwurf endgültig, `copy_trashed` ist am echten Postfach nicht belegt. Doppelgruppen: Konto 1: 6, Konto 2: 0, Konto 3: 0. 0.3.0-rc12 im Dauerbetrieb; `main` = `144f1f5`, Tag `v0.3.0-rc12` an `f0eeac2` mit Release (Vorabversion, zwölf Dateien; `git ls-remote --tags` und Release-Seite, 07.12.2026).
+
+#### Fixed
+
+- **`copy_trashed` trotz abgebrochener Aktion `trash`** (Teil 0 (b), K1 der Gegenprüfung von A14): Brach die Verbindung nach dem MOVE eines freigegebenen `messages.trash` ab, blieb das Ziel ohne Ergebnis bzw. wurde `not_found`, und der nächste Lauf schloss den Entwurf mittelbar als `copy_trashed`. Jetzt sperren auch `not_found` und ein Ziel ohne Ergebnis einer Aktion `queued`/`running`; es bleibt bei „Kopie weg“.
+- **Fehler trotz gespeichertem Entwurf** (Teil 0 (c), K3): Scheiterte nur die Prüfung `similar_sent`, meldeten `drafts.create`/`drafts.update` einen Fehler, obwohl der Entwurf gespeichert war (eine Wiederholung legte ihn doppelt an). Jetzt Erfolg ohne Hinweis, ein Eintrag im Log (Entwurfs-ID und Fehlerart, kein Inhalt).
+
+#### Changed
+
+- Doku: bekannte Grenzen K2 (ein Halten, das nie endet, hält den Entwurf dauerhaft aus dem Rückfall) und K4 (Rechneruhr vor der Serveruhr) in [versanderkennung.md](docs/versanderkennung.md) 5 und 3 (Teil 0 (d)).
+
 ### 0.3.0-rc12 (Build, kein Tag) – Auftrag A14 „Alltag 7: gesendet nie vor dem Entwurf, Vorlagedatum dicht, Dublette nach Stern, Zeiten mit Ortsbezug“
 
 Auftrag A14 (04.12.2026, Zweig `claude/exciting-turing-a2k564`, Basis `main` `9aba383`). Kein Schema-Upgrade (Schema 22), keine Migration; neuer Vermerk nur in `meta` (`draft_hold_ended/…`). Keine neue Ausnahme zu ADR-009/E2/E3. Kein neuer Konfigurationsschlüssel. Entschiedene Fragen 100 bis 103 (Einspruch bis zum Merge). **Teil 4 (`[output] time_zone`, Befund B8) nicht gebaut** (Umfang; der Auftrag lässt ihn bei Zeitmangel als Ersten fallen; roadmap Sammelpunkt 0t). Haltepunkt: Gegenprüfung, danach Abnahme D20 nach Entscheid des Betreibers ([abnahme_D20.md](docs/abnahme_D20.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7f. Prüfläufe: `make check` vor jedem Commit grün (41 Pakete, guard, pii-check), `make cross` grün (Windows-Datei 31,8 MB ohne `-s -w`, ohne `time/tzdata`), `make race` grün (41 Pakete); `make integration` mit lokalem Docker: 45 PASS, einziger FAIL `TestIntegrationAuthelia` (Anmeldeserver nicht gestartet). `BenchmarkCheckAfterSync22k` vorher/nachher im Rauschen gleich (3 Läufe je 20: steady 4,2–5,8/4,7–5,9 ms, one_new 7,5–7,9/7,2–9,2 ms, steady_replies 13,7–17,0/13,9–14,4 ms, edited_reply_lookup 0,12–0,18/0,10–0,16 ms). Das Abnahmeskript D20 ist in der Bau-Sitzung nicht mit PowerShell gelaufen. Build **0.3.0-rc12** an `f0eeac2` (zwei frische Klone ohne Tags, alle Programme bytegleich, nur die Bauzeit in `VERSION` weicht ab; Windows `659c559a6d7791e9e9ac089adee91ad3a33f7a2d841d1f10c6559ae99d51b28a` (22,3 MiB wie `make cross` gerechnet), Linux `4557a37a…edddd`, darwin `a9b1bbf3…ab85`; Modulversion `v0.0.0-20261204062946-f0eeac2cfa1a`, go1.27.3). Der Build stammt aus `f0eeac2`, nicht aus dem letzten Commit; danach nur dieser Vermerk.
