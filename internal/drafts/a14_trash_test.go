@@ -133,17 +133,29 @@ func TestA14CopyTrashedSentWins(t *testing.T) {
 
 // Pflicht-Ausnahme: Hat eine Aktion der Art trash die Kopie mit Ergebnis
 // ok in den Papierkorb gelegt (messages.trash nach Freigabe), kein
-// copy_trashed; ein anderes Ergebnis hindert nicht.
+// copy_trashed; ein anderes Ergebnis hindert nicht. Seit A15 Teil 0 (b)
+// sperren auch not_found und ein Ziel ohne Ergebnis einer Aktion, die
+// queued oder running ist; requested und failed sperren nicht.
 func TestA14CopyTrashedByAction(t *testing.T) {
 	for _, c := range []struct {
-		result string
+		name   string
+		state  string
+		result any
 		closes bool
-	}{{"ok", false}, {"failed", true}} {
-		t.Run(c.result, func(t *testing.T) {
+	}{
+		{"ok", "done", "ok", false},
+		{"failed", "done", "failed", true},
+		{"queued", "queued", nil, false},
+		{"running without result", "running", nil, false},
+		{"not_found", "done", "not_found", false},
+		{"running not_found", "running", "not_found", false},
+		{"requested", "requested", nil, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			e := newThEnv(t)
 			d, tid := e.trashedDraft()
 			e.exec(`INSERT INTO actions(id, account_id, kind, params, state, target_count, ids_hash, requested_by, created_at, updated_at)
-				VALUES (77, ?, 'trash', '{}', 'done', 1, 'x', 'key:agent', 1, 1)`, e.acc)
+				VALUES (77, ?, 'trash', '{}', ?, 1, 'x', 'key:agent', 1, 1)`, e.acc, c.state)
 			e.exec(`INSERT INTO action_targets(action_id, message_id, mailbox_id, uid, uidvalidity, result) VALUES (77, ?, ?, ?, 1, ?)`,
 				tid, e.m.boxes["drafts"], d.RemoteUID, c.result)
 			e.check()
