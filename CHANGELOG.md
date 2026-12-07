@@ -13,6 +13,7 @@ Auftrag A15 (07.12.2026, Zweig `claude/elegant-bell-ctewpd`, Basis `main` `144f1
 #### Added
 
 - **`[output] time_zone`** (Teil 1, Befund B8 aus A14): `"UTC"` (wie ohne Schlüssel, Byte für Byte), `"Local"` oder ein IANA-Name (`"Europe/Berlin"`). Mit Schlüssel stehen alle Zeitstempel der Ausgaben mit dem Abstand der Zone (`2026-11-30T05:40:25+01:00` statt `…04:40:25Z`): `--json`, MCP, Text der CLI, `doctor` (neu `output_time_zone`), Zeilen von `sync --watch`, `remote_note` und Ablehnungstexte mit Zeit; bei `mail_audit_log` nur `ts`. Gespeichert wird weiter UTC (Audit-Parameter, Audit-Export, Vermerke in `meta`, Sicherungen, Extrakt-Text, Export). Die Zeitzonendaten liegen im Programm (`time/tzdata`). Ein unbekannter Name hält den Start auf. **0.3.0-rc12 startet mit dem Schlüssel nicht** ([betrieb.md](docs/betrieb.md) 1.7g).
+- **Abnahme D21** ([abnahme_D21.ps1](docs/abnahme_D21.ps1), [abnahme_D21.md](docs/abnahme_D21.md); Teil 3): Tausch auf rc13, zwei Läufe; Teil A zusätzlich `[output] time_zone` vor dem Tausch (0.15), `duplicate_groups` mit den Zahlen aus D20 (0.16), Zeitzone der Ausgaben (2.9); 3.1i erst nach erfolgreichem 4.1 (nur INFO/WARN, W1); Teil B: B.1 Zeitzone mit temporärer Konfiguration, B.2 Stern weg und neu an einer aus einem Entwurf gesendeten Mail (`-StarSentDraft`), B.3 `copy_trashed` über Thunderbird; BV.11 (MCP-Prozess vor dem Tausch). Funde der Gegenprüfung von D20 behoben (W1, K1 bis K8, K10, K11, X1, X2; K9 entfällt). Gesendet wird nichts. Abschnitt „Zeitzone einschalten“ für nach der Abnahme.
 
 #### Fixed
 
