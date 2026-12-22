@@ -346,6 +346,15 @@ Werte außerhalb der Grenzen halten jedes Kommando beim Start auf (`config: data
 2. Unter rc13 warten auch Hintergrundläufe nur 5 s, ein Lauf ohne Arbeit nimmt die Schreibsperre trotzdem, und eine belegte Datenbank erscheint als allgemeiner Fehler (Code `error`) statt `busy`. Log-Zeilen tragen weder `pid` noch `cmd`.
 3. **Aktionen:** A17 legt keine neue Herkunft an; die Prüfung aus 1.7c (keine Aktion `draft_update`/`draft_discard` offen) gilt weiter.
 
+### 1.7i Rückweg von 0.3.0-rc15 auf 0.3.0-rc14 (A18)
+
+0.3.0-rc15 ist derselbe Stand wie 0.3.0-rc14, neu gebaut mit Go 1.27.5 statt 1.27.3 (Sicherheitsfixes in den Bausteinen von Go). Welche Go-Version ein Programm hat, nennt `postkauz.exe version`: `postkauz 0.3.0-rc15 (go1.27.5 windows/amd64)`.
+
+**Rückweg auf 0.3.0-rc14** (`postkauz-rc14.exe`; Skript: [abnahme_D23.md](abnahme_D23.md) Abschnitt 6): **kein Rückbau an Datenbank oder Konfiguration.** Schema 22 bleibt, `[database]` und `[output]` bleiben stehen, rc14 kennt beide. Zu beachten:
+
+1. **Aktionen:** A18 legt keine neue Herkunft an; die Prüfung aus 1.7c (keine Aktion `draft_update`/`draft_discard` offen) gilt weiter.
+2. Unter rc14 fehlen wieder die Sicherheitsfixes aus Go 1.27.4 und 1.27.5. Der Rückweg ist für den Notfall, kein Dauerzustand.
+
 ### 1.8 Zusammenspiel mit dem Audit-Export
 
 Beide Aufgaben vertragen sich: Der Audit-Export liest nur das Audit und schreibt Dateien an den zweiten Ort; der Dauer-Sync hält nur die Sperren der Konten. Richte den Export ein, wie im README („Daily audit export“) beschrieben, mit **denselben** Pfaden:

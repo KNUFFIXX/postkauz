@@ -4,7 +4,26 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); Versionier
 
 ## [Unreleased]
 
-### 0.3.0-rc14 (in Arbeit) – Auftrag A17 „Schreibsperre: Datenbank beschäftigt, ohne dass der Alltag steht“
+### 0.3.0-rc15 (in Arbeit) – Auftrag A18 „Go 1.27.5“
+
+Auftrag A18 (22.12.2026, Zweig `claude/a18-go-1-27-5`, Basis `main` `02c5f2b`). Am Verhalten des Programms ändert sich nichts. Kein Schema-Upgrade (Schema 22), keine Änderung an den Abhängigkeiten, keine neue Ausnahme zu ADR-009. Entschiedene Frage 110 (Einspruch bis zum Merge). Haltepunkt: Gegenprüfung, danach Abnahme D23 nach Entscheid des Betreibers ([abnahme_D23.md](docs/abnahme_D23.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7i. Prüfläufe und Prüfsummen des Builds stehen im PR.
+
+#### Added
+
+- **`make toolchain-check`**: vergleicht die lokale Go-Version mit der `toolchain`-Zeile in `go.mod`; Pflicht in `make release` und in jedem CI-Job.
+- **Abnahme D23** ([abnahme_D23.ps1](docs/abnahme_D23.ps1), [abnahme_D23.md](docs/abnahme_D23.md)): wie D22, prüft zusätzlich die Go-Version des Programms; eine gescheiterte Abfrage der Prozessliste in 4.2 wird wiederholt.
+
+#### Changed
+
+- **Go 1.27.5** statt 1.27.3 (`toolchain` in `go.mod`; `go 1.27` bleibt): Sicherheitsfixes aus 1.27.4 und 1.27.5, unter anderem in `net/http` und `encoding/json`.
+- `govulncheck` v1.9.0 → v1.11.0.
+- Die CI installiert die Go-Version aus `go.mod` statt der neuesten 1.27.x und prüft damit dieselbe Version wie die ausgelieferte.
+
+#### Fixed
+
+- **Falsche Go-Version fällt auf:** `make release` bricht mit einer anderen Go-Version als in `go.mod` ab, bevor es `dist/` anfasst. Vorher lief der Bau mit `GOTOOLCHAIN=local` ohne Hinweis durch, obwohl die Doku das Gegenteil sagte (ADR-008, Nachtrag A18).
+
+### 0.3.0-rc14 – Auftrag A17 „Schreibsperre: Datenbank beschäftigt, ohne dass der Alltag steht“
 
 Auftrag A17 (22.12.2026, Zweig `claude/a17-schreibsperre`, Basis `main` `abca89d`, danach `e48b03c` eingemischt). Kein Schema-Upgrade (Schema 22), keine Migration, keine neue Abhängigkeit. Keine neue Ausnahme zu ADR-009/E2/E3, keine neue Herkunft einer Aktion. Neuer Konfigurationsabschnitt `[database]`. Entschiedene Fragen 106 bis 109 (Einspruch bis zum Merge). Alle Teile gebaut. Haltepunkt: Gegenprüfung, danach Abnahme D22 nach Entscheid des Betreibers ([abnahme_D22.md](docs/abnahme_D22.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7h. Prüfläufe und Prüfsummen des Builds stehen im PR.
 
