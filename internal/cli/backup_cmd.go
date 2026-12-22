@@ -147,7 +147,8 @@ func restoreCmd(a *app) *cobra.Command {
 			keep, _ := cmd.Flags().GetBool("keep-identity")
 			dry, _ := cmd.Flags().GetBool("dry-run")
 			res, err := backup.Restore(cmd.Context(), backup.RestoreOptions{From: from, DataDir: a.paths.DataDir,
-				Refuse: protectedDataDirs(cmd), KeepIdentity: keep, DryRun: dry, DBName: filepath.Base(a.paths.Database)})
+				Refuse: protectedDataDirs(cmd), KeepIdentity: keep, DryRun: dry, DBName: filepath.Base(a.paths.Database),
+				BusyTimeout: a.cfg.Database.BusyTimeout})
 			if err != nil {
 				return err
 			}

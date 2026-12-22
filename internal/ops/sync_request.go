@@ -278,14 +278,14 @@ func (s *SyncJobs) Complete(ctx context.Context, j store.SyncJob) error {
 // Release gibt den Job unerledigt zurück, fällig ab runAt (Verbindung weg,
 // Abbruch, Anmeldefehler).
 func (s *SyncJobs) Release(ctx context.Context, j store.SyncJob, runAt time.Time) error {
-	return s.st.ReleaseJob(context.WithoutCancel(ctx), j.ID, s.owner, runAt)
+	return s.st.ReleaseJob(store.Detach(ctx), j.ID, s.owner, runAt)
 }
 
 // Fail verbucht einen Fehler des Laufs: Wiederholung nach 1, 2, 4 …
 // Minuten (höchstens eine Stunde), nach fünf Fehlern failed.
 func (s *SyncJobs) Fail(ctx context.Context, j store.SyncJob, errText string) error {
 	backoff := min(time.Minute<<min(j.Attempts, 6), time.Hour)
-	return s.st.FailJob(context.WithoutCancel(ctx), j.ID, s.owner, errText, 5, s.now().Add(backoff))
+	return s.st.FailJob(store.Detach(ctx), j.ID, s.owner, errText, 5, s.now().Add(backoff))
 }
 
 // Settle erledigt offene Jobs, die ein fehlerfreier Lauf ab since über

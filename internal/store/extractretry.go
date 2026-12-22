@@ -127,44 +127,39 @@ var (
 // erledigt).
 func (s *SQLite) RequeueTransientFailed(ctx context.Context, accountID int64) (n int, ran bool, err error) {
 	key := extractRequeuePrefix + strconv.FormatInt(accountID, 10)
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, false, err
-	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback()
+	err = s.db.writeIfNeeded(ctx, func(tx *writeTx) error {
+		n, ran = 0, false
+		var done bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM meta WHERE key = ?)`, key).Scan(&done); err != nil {
+			return err
 		}
-	}()
-	var done bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM meta WHERE key = ?)`, key).Scan(&done); err != nil {
-		return 0, false, err
-	}
-	if done {
-		err = tx.Rollback()
-		return 0, false, err
-	}
-	cond := `extract_error LIKE ? ESCAPE '\'`
-	args := []any{likePrefix(TransientExtractPrefix)}
-	for _, c := range TransientExtractContains {
-		cond += ` OR instr(extract_error, ?) > 0`
-		args = append(args, c)
-	}
-	args = append(args, accountID)
-	res, err := tx.ExecContext(ctx, `UPDATE attachments SET extract_status = 'pending', extract_error = NULL
+		if done {
+			return nil
+		}
+		cond := `extract_error LIKE ? ESCAPE '\'`
+		args := []any{likePrefix(TransientExtractPrefix)}
+		for _, c := range TransientExtractContains {
+			cond += ` OR instr(extract_error, ?) > 0`
+			args = append(args, c)
+		}
+		args = append(args, accountID)
+		res, err := tx.ExecContext(ctx, `UPDATE attachments SET extract_status = 'pending', extract_error = NULL
 		WHERE extract_status = 'failed' AND extract_error IS NOT NULL AND (`+cond+`)
 		AND message_id IN (SELECT id FROM messages WHERE account_id = ?)`, args...)
+		if err != nil {
+			return err
+		}
+		m, _ := res.RowsAffected()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO meta(key, value) VALUES (?, ?)`, key, strconv.FormatInt(time.Now().UnixMilli(), 10)); err != nil {
+			return err
+		}
+		n, ran = int(m), true
+		return nil
+	})
 	if err != nil {
 		return 0, false, err
 	}
-	m, _ := res.RowsAffected()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO meta(key, value) VALUES (?, ?)`, key, strconv.FormatInt(time.Now().UnixMilli(), 10)); err != nil {
-		return 0, false, err
-	}
-	if err = tx.Commit(); err != nil {
-		return 0, false, err
-	}
-	return int(m), true, nil
+	return n, ran, nil
 }
 
 // likePrefix maskiert % _ \ für LIKE … ESCAPE '\' und hängt % an.

@@ -132,7 +132,10 @@ func (c Credentials) auditRefresh(a store.Account, ok bool, reason string, dryRu
 	params, _ := json.Marshal(p)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err := c.Audit.Append(ctx, audit.Event{TS: time.Now(), ActorType: audit.ActorSystem, KeyID: "system", Scope: string(policy.ScopeMailSync),
+	// Höchstens ein Stück warten, auch im Hintergrund-Sync (A17 Teil 1 (d)):
+	// Der Refresh liegt zwischen Verbindungsaufbau und Anmeldung, und eine
+	// offene, nicht angemeldete Verbindung trennt der Server.
+	err := c.Audit.Append(store.OnePiece(ctx), audit.Event{TS: time.Now(), ActorType: audit.ActorSystem, KeyID: "system", Scope: string(policy.ScopeMailSync),
 		Operation: OpOAuthRefresh, ParamsRedacted: params, Targets: []string{"account:" + a.Name}, Result: res, Reason: reason})
 	// B-M2: Der Sync läuft weiter (der Refresh selbst ist geschehen), aber
 	// nicht still; im Log nur Konto, Ergebnis, Code und Fehlertypen.

@@ -264,7 +264,7 @@ func (p *DraftPusher) pushOne(ctx context.Context, acc store.Account, mailboxID,
 		}
 		h := *held
 		held = nil
-		return svc.ReleaseHold(context.WithoutCancel(ctx), id, h, outcome)
+		return svc.ReleaseHold(store.Detach(ctx), id, h, outcome)
 	}
 	if drafts.Pending(before, p.now()) && p.settling(before.PushedContentHash != "", before.UpdatedAt) {
 		// Entscheid 43: inzwischen erneut geändert (ein anderer Prozess,
@@ -379,7 +379,7 @@ func (p *DraftPusher) pushOne(ctx context.Context, acc store.Account, mailboxID,
 			if errors.Is(err, provider.ErrTimeout) {
 				kind = drafts.AttemptTimeout
 			}
-			if ferr := svc.AttemptFailed(context.WithoutCancel(ctx), d.ID, kind); ferr != nil {
+			if ferr := svc.AttemptFailed(store.Detach(ctx), d.ID, kind); ferr != nil {
 				return errors.Join(err, ferr)
 			}
 		}

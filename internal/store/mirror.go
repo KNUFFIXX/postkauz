@@ -57,68 +57,74 @@ type Mailbox struct {
 // verschwundenen Ordners bleiben im Archiv (ohne Zuordnung:
 // deleted_remote_at). Liefert die Pfade der angelegten und entfernten Ordner.
 func (s *SQLite) SyncMailboxes(ctx context.Context, accountID int64, boxes []MailboxSpec) (added, removed []string, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() {
+	err = s.db.writeIfNeeded(ctx, func(tx *writeTx) error {
+		added, removed = nil, nil
+		type box struct {
+			id         int64
+			name, role string
+			virtual    int
+		}
+		existing := map[string]box{}
+		rows, err := tx.QueryContext(ctx, `SELECT id, path, name, role, virtual_view FROM mailboxes WHERE account_id = ?`, accountID)
 		if err != nil {
-			_ = tx.Rollback()
+			return err
 		}
-	}()
-	existing := map[string]int64{}
-	rows, err := tx.QueryContext(ctx, `SELECT id, path FROM mailboxes WHERE account_id = ?`, accountID)
+		for rows.Next() {
+			var e box
+			var p string
+			if err := rows.Scan(&e.id, &p, &e.name, &e.role, &e.virtual); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			existing[p] = e
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		seen := map[string]bool{}
+		for _, b := range boxes {
+			seen[b.Path] = true
+			role := b.Role
+			if role == "" {
+				role = "custom"
+			}
+			if e, ok := existing[b.Path]; ok {
+				if e.name == b.Name && e.role == role && e.virtual == b2i(b.Virtual) {
+					continue
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE mailboxes SET name = ?, role = ?, virtual_view = ? WHERE account_id = ? AND path = ?`,
+					b.Name, role, b2i(b.Virtual), accountID, b.Path); err != nil {
+					return fmt.Errorf("store: update mailbox %q: %w", b.Path, err)
+				}
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO mailboxes(id, account_id, path, name, role, virtual_view) VALUES (`+nextMailboxID+`,?,?,?,?,?)`,
+				accountID, b.Path, b.Name, role, b2i(b.Virtual)); err != nil {
+				return fmt.Errorf("store: add mailbox %q: %w", b.Path, err)
+			}
+			added = append(added, b.Path)
+		}
+		now := time.Now().UnixMilli()
+		for p, e := range existing {
+			if seen[p] {
+				continue
+			}
+			if _, err := unlinkAll(ctx, tx, e.id, now); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM mailboxes WHERE id = ?`, e.id); err != nil {
+				return err
+			}
+			removed = append(removed, p)
+		}
+		slices.Sort(added)
+		slices.Sort(removed)
+		return nil
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	for rows.Next() {
-		var id int64
-		var p string
-		if err := rows.Scan(&id, &p); err != nil {
-			_ = rows.Close()
-			return nil, nil, err
-		}
-		existing[p] = id
-	}
-	if err := rows.Close(); err != nil {
-		return nil, nil, err
-	}
-	seen := map[string]bool{}
-	for _, b := range boxes {
-		seen[b.Path] = true
-		role := b.Role
-		if role == "" {
-			role = "custom"
-		}
-		if _, ok := existing[b.Path]; ok {
-			if _, err := tx.ExecContext(ctx, `UPDATE mailboxes SET name = ?, role = ?, virtual_view = ? WHERE account_id = ? AND path = ?`,
-				b.Name, role, b2i(b.Virtual), accountID, b.Path); err != nil {
-				return nil, nil, fmt.Errorf("store: update mailbox %q: %w", b.Path, err)
-			}
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO mailboxes(id, account_id, path, name, role, virtual_view) VALUES (`+nextMailboxID+`,?,?,?,?,?)`,
-			accountID, b.Path, b.Name, role, b2i(b.Virtual)); err != nil {
-			return nil, nil, fmt.Errorf("store: add mailbox %q: %w", b.Path, err)
-		}
-		added = append(added, b.Path)
-	}
-	now := time.Now().UnixMilli()
-	for p, id := range existing {
-		if seen[p] {
-			continue
-		}
-		if _, err := unlinkAll(ctx, tx, id, now); err != nil {
-			return nil, nil, err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM mailboxes WHERE id = ?`, id); err != nil {
-			return nil, nil, err
-		}
-		removed = append(removed, p)
-	}
-	slices.Sort(added)
-	slices.Sort(removed)
-	return added, removed, tx.Commit()
+	return added, removed, nil
 }
 
 const mailboxCols = `m.id, m.account_id, m.path, m.name, m.role, COALESCE(m.uidvalidity,0), COALESCE(m.uidnext,0),
@@ -249,6 +255,10 @@ const notInMailboxCond = `NOT EXISTS (SELECT 1 FROM message_mailboxes mm WHERE m
 // keine zweite anlegen. Zu einem geschlossenen Entwurf legt PostKauz keine
 // neue Kopie mehr ab (Ablage nur für offene, draftPushPending), es gibt
 // also keine neuere Fassung, die an einer älteren hängen bleiben könnte.
+// Eine Ausnahme schadet nicht: Schließt der Entwurf, während sein APPEND
+// schon läuft, landet die neueste Fassung noch im Entwürfe-Ordner
+// (drafts.pushed_after_close). Sie liegt in einem Ordner mit Rolle drafts
+// und trägt \Draft; dann gelten die ersten beiden Teile.
 // Die ersten beiden Teile (\Draft, Entwürfe-Ordner) gelten unverändert.
 // Nur für notInMailboxCond; notDraftCond und seine anderen Nutzer bleiben.
 const notDraftCopyCond = `m.flag_draft = 0
@@ -611,7 +621,7 @@ func (s *SQLite) ApplyBatch(ctx context.Context, b MirrorBatch) (res BatchResult
 // derselben Transaktion). Die Flags kommen aus n.Link. deletedAt setzt
 // deleted_remote_at (nil = vom Server gemeldet; der Import setzt den
 // Zeitpunkt, weil der Server die Nachricht nicht führt).
-func insertMessage(ctx context.Context, tx *sql.Tx, accountID int64, n NewMessage, now int64, deletedAt any) (int64, error) {
+func insertMessage(ctx context.Context, tx *writeTx, accountID int64, n NewMessage, now int64, deletedAt any) (int64, error) {
 	if n.BlobSHA256 != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO blobs(sha256, size, compressed, created_at) VALUES (?,?,?,?)
 			ON CONFLICT(sha256) DO NOTHING`, n.BlobSHA256, n.BlobSize, b2i(n.BlobCompressed), now); err != nil {

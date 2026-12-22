@@ -543,7 +543,15 @@ func (w sqliteAudit) AppendID(ctx context.Context, e audit.Event) (int64, error)
 	if err != nil {
 		return 0, err
 	}
-	return appendAudit(ctx, w.s.db, e, params, tj)
+	// Das INSERT läuft als Abfrage (RETURNING); BUSY kommt erst beim Scan.
+	// Ohne Wiederholung hier scheiterten Hintergrundläufe weiter nach einem
+	// Stück am Start-Eintrag (A17 Teil 1 (c)).
+	var id int64
+	err = w.s.db.single(ctx, func() (e2 error) {
+		id, e2 = appendAudit(ctx, w.s.db, e, params, tj)
+		return e2
+	})
+	return id, err
 }
 
 // appendAudit schreibt einen geprüften Eintrag; q ist die Datenbank oder

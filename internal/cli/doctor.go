@@ -119,6 +119,9 @@ type DoctorReport struct {
 	// dort; nur remote … und mcp --remote halten an, doctor endet mit Exit 1.
 	Remotes     []string `json:"remotes,omitempty"`
 	RemoteError string   `json:"remote_error,omitempty"`
+	// DatabaseBusy: belegte Schreibsperre laut Log und die Wartezeiten
+	// (A17 Teil 4 (b)); ohne Wirkung auf den Exit-Code.
+	DatabaseBusy *DoctorBusy `json:"database_busy,omitempty"`
 	// Secrets nur mit --secrets, Blobs nur mit --blobs.
 	Secrets  *DoctorSecrets `json:"secrets,omitempty"`
 	Blobs    *DoctorBlobs   `json:"blobs,omitempty"`
@@ -292,6 +295,7 @@ func doctor(ctx context.Context, a *app) DoctorReport {
 		return rep
 	}
 	rep.OutputTimeZone = a.cfg.Output.TimeZone.Name
+	rep.DatabaseBusy = doctorBusy(a.paths.Log, a.cfg.Database, time.Now())
 	doctorPDF(ctx, a, &rep)
 	rep.AttachDir = a.paths.AttachDir
 	rep.ExportDir = a.paths.ExportDir
@@ -345,7 +349,7 @@ func doctor(ctx context.Context, a *app) DoctorReport {
 		rep.Database = "missing"
 		return rep
 	}
-	db, err := store.Open(a.paths.Database)
+	db, err := store.OpenWith(a.paths.Database, a.storeOptions())
 	if err != nil {
 		rep.Database = "error"
 		rep.Warnings = append(rep.Warnings, "database: "+err.Error())
@@ -823,6 +827,7 @@ func printDoctor(w io.Writer, r DoctorReport) {
 	fmt.Fprintf(w, "log:       %s\n", r.LogPath)
 	fmt.Fprintf(w, "database:  %s (%s)\n", r.Database, r.DatabasePath)
 	fmt.Fprintf(w, "schema:    %d (program knows %d)\n", r.SchemaVersion, r.SchemaKnown)
+	printDoctorBusy(w, r.DatabaseBusy)
 	kr := r.Keyring
 	if r.KeyringDetail != "" {
 		kr += " (" + r.KeyringDetail + ")"

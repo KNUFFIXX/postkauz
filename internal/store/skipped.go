@@ -83,7 +83,8 @@ func (s *SQLite) PruneSkipped(ctx context.Context, mailboxID int64, uidValidity 
 
 // ClearSkipped leert die Liste eines Ordners (`sync --full`).
 func (s *SQLite) ClearSkipped(ctx context.Context, mailboxID int64) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM skipped_messages WHERE mailbox_id = ?`, mailboxID); err != nil {
+	if _, err := s.db.execIf(ctx, `EXISTS (SELECT 1 FROM skipped_messages WHERE mailbox_id = ?)`, []any{mailboxID},
+		`DELETE FROM skipped_messages WHERE mailbox_id = ?`, mailboxID); err != nil {
 		return fmt.Errorf("store: clear skipped: %w", err)
 	}
 	return nil

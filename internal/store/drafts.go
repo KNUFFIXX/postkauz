@@ -218,7 +218,7 @@ type DraftFilter struct {
 // DraftTx ist eine laufende Schreibtransaktion für Entwürfe.
 type DraftTx struct {
 	ctx context.Context
-	tx  *sql.Tx
+	tx  *writeTx
 }
 
 // DraftTx führt fn in einer Schreibtransaktion aus (BEGIN IMMEDIATE: die
@@ -239,6 +239,24 @@ func (s *SQLite) DraftTx(ctx context.Context, fn func(*DraftTx) error) (err erro
 		return err
 	}
 	return tx.Commit()
+}
+
+// DraftTxIfNeeded ist DraftTx, nimmt die Schreibsperre aber nur, wenn fn
+// etwas zu schreiben hat (A17 Teil 2): fn läuft zuerst lesend und, wenn es
+// dort bei Schreibarbeit ankommt, noch einmal von vorn in der
+// Schreibtransaktion. fn setzt seine Ergebnisse deshalb am Anfang zurück.
+func (s *SQLite) DraftTxIfNeeded(ctx context.Context, fn func(*DraftTx) error) error {
+	return s.db.writeIfNeeded(ctx, func(tx *writeTx) error { return fn(&DraftTx{ctx: ctx, tx: tx}) })
+}
+
+// DraftReadTx führt fn nur lesend aus, mit einheitlichem Stand und ohne
+// Schreibsperre; ein Schreibbefehl ist ein Fehler.
+func (s *SQLite) DraftReadTx(ctx context.Context, fn func(*DraftTx) error) error {
+	would, err := s.db.probe(ctx, func(tx *writeTx) error { return fn(&DraftTx{ctx: ctx, tx: tx}) })
+	if err == nil && would {
+		return errWouldWrite
+	}
+	return err
 }
 
 const draftCols = `id, account_id, COALESCE(identity_id, 0), kind, COALESCE(in_reply_to_msg, 0), message_id_header,

@@ -209,7 +209,7 @@ func (s *SQLite) CreateAction(ctx context.Context, n NewAction) (a Action, err e
 }
 
 // insertAction schreibt die Aktion und ihre Ziele (ohne Antrag, ohne Job).
-func insertAction(ctx context.Context, tx *sql.Tx, n NewAction, params string) (int64, error) {
+func insertAction(ctx context.Context, tx *writeTx, n NewAction, params string) (int64, error) {
 	count := n.MessageCount
 	if count <= 0 {
 		count = len(n.Targets)
@@ -259,7 +259,7 @@ func (x *DraftTx) CreateQueuedAction(n NewAction) (int64, error) {
 
 // queueAction macht eine Aktion ausführbar: mark ändert den Spiegel sofort
 // (pending_flags hält die Werte davor), der Job wird eingereiht bzw. fällig.
-func queueAction(ctx context.Context, tx *sql.Tx, id int64, kind string, p ActionParams, accountID int64, keyID string, auditID, now int64) error {
+func queueAction(ctx context.Context, tx *writeTx, id int64, kind string, p ActionParams, accountID int64, keyID string, auditID, now int64) error {
 	if kind == ActionMark && p.Mark != nil {
 		if err := applyLocalMark(ctx, tx, id, *p.Mark, now); err != nil {
 			return err
@@ -284,7 +284,7 @@ func enqueueActionJob(ctx context.Context, tx execQuerier, accountID int64, keyI
 
 // applyLocalMark setzt die Flags der Zielkopien im Spiegel und merkt die
 // Werte davor in pending_flags (für Rücknahme, wenn der Server ablehnt).
-func applyLocalMark(ctx context.Context, tx *sql.Tx, actionID int64, m MarkParams, now int64) error {
+func applyLocalMark(ctx context.Context, tx *writeTx, actionID int64, m MarkParams, now int64) error {
 	rows, err := tx.QueryContext(ctx, `SELECT mm.message_id, mm.mailbox_id, mm.flag_seen, mm.flag_flagged, mm.pending_flags
 		FROM action_targets t JOIN message_mailboxes mm ON mm.message_id = t.message_id AND mm.mailbox_id = t.mailbox_id AND mm.uid = t.uid
 		WHERE t.action_id = ?`, actionID)
@@ -571,58 +571,54 @@ func markStaleTargets(ctx context.Context, tx execQuerier, actionID int64) (stal
 // Systemereignis actions.expire im Audit (in derselben Transaktion).
 // Liefert die Zahl.
 func (s *SQLite) ExpireActions(ctx context.Context, now time.Time) (n int, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback()
-		}
-	}()
-	rows, err := tx.QueryContext(ctx, `SELECT a.id, a.approval_id, ac.name FROM actions a
+	err = s.db.writeIfNeeded(ctx, func(tx *writeTx) error {
+		n = 0
+		rows, err := tx.QueryContext(ctx, `SELECT a.id, a.approval_id, ac.name FROM actions a
 		JOIN approvals p ON p.id = a.approval_id JOIN accounts ac ON ac.id = a.account_id
 		WHERE a.state = 'requested' AND p.decision = 'pending' AND p.expires_at IS NOT NULL AND p.expires_at <= ?`, now.UnixMilli())
+		if err != nil {
+			return err
+		}
+		type exp struct {
+			id, ap  int64
+			account string
+		}
+		var es []exp
+		for rows.Next() {
+			var e exp
+			if err = rows.Scan(&e.id, &e.ap, &e.account); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			es = append(es, e)
+		}
+		if err = rows.Close(); err != nil {
+			return err
+		}
+		x := &DraftTx{ctx: ctx, tx: tx}
+		ms := now.UnixMilli()
+		for _, e := range es {
+			if _, err = tx.ExecContext(ctx, `UPDATE approvals SET decision = 'expired', decided_at = ? WHERE id = ?`, ms, e.ap); err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, `UPDATE actions SET state = 'expired', error = 'approval_expired', updated_at = ?, done_at = ?
+			WHERE id = ?`, ms, ms, e.id); err != nil {
+				return err
+			}
+			if _, err = x.AppendAudit(audit.Event{TS: now.UTC(), ActorType: audit.ActorSystem, KeyID: "system",
+				Operation: "actions.expire", Result: audit.ResultOK, Reason: "approval_expired",
+				ParamsRedacted: json.RawMessage(fmt.Sprintf(`{"action_id":%d,"approval_id":%d}`, e.id, e.ap)),
+				Targets:        []string{fmt.Sprintf("action:%d", e.id), fmt.Sprintf("approval:%d", e.ap), "account:" + e.account}}); err != nil {
+				return err
+			}
+		}
+		n = len(es)
+		return nil
+	})
 	if err != nil {
 		return 0, err
 	}
-	type exp struct {
-		id, ap  int64
-		account string
-	}
-	var es []exp
-	for rows.Next() {
-		var e exp
-		if err = rows.Scan(&e.id, &e.ap, &e.account); err != nil {
-			_ = rows.Close()
-			return 0, err
-		}
-		es = append(es, e)
-	}
-	if err = rows.Close(); err != nil {
-		return 0, err
-	}
-	x := &DraftTx{ctx: ctx, tx: tx}
-	ms := now.UnixMilli()
-	for _, e := range es {
-		if _, err = tx.ExecContext(ctx, `UPDATE approvals SET decision = 'expired', decided_at = ? WHERE id = ?`, ms, e.ap); err != nil {
-			return 0, err
-		}
-		if _, err = tx.ExecContext(ctx, `UPDATE actions SET state = 'expired', error = 'approval_expired', updated_at = ?, done_at = ?
-			WHERE id = ?`, ms, ms, e.id); err != nil {
-			return 0, err
-		}
-		if _, err = x.AppendAudit(audit.Event{TS: now.UTC(), ActorType: audit.ActorSystem, KeyID: "system",
-			Operation: "actions.expire", Result: audit.ResultOK, Reason: "approval_expired",
-			ParamsRedacted: json.RawMessage(fmt.Sprintf(`{"action_id":%d,"approval_id":%d}`, e.id, e.ap)),
-			Targets:        []string{fmt.Sprintf("action:%d", e.id), fmt.Sprintf("approval:%d", e.ap), "account:" + e.account}}); err != nil {
-			return 0, err
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return 0, err
-	}
-	return len(es), nil
+	return n, nil
 }
 
 // QueuedActions liefert die ausführbaren Aktionen eines Kontos (queued
@@ -668,16 +664,16 @@ func (s *SQLite) HasQueuedActions(ctx context.Context, accountID int64) (bool, e
 // von sync --watch nach dem fünften Fehler sofort einen neuen an, und der
 // Backoff wirkte nicht.
 func (s *SQLite) EnsureActionJob(ctx context.Context, accountID int64, now time.Time) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO jobs(type, payload, run_at, key_id)
-		SELECT ?, json_object('account_id', ?), ?, 'system'
-		WHERE EXISTS (SELECT 1 FROM actions WHERE account_id = ? AND state IN ('queued','running'))
+	const needed = `EXISTS (SELECT 1 FROM actions WHERE account_id = ? AND state IN ('queued','running'))
 		  AND NOT EXISTS (SELECT 1 FROM jobs WHERE type = ? AND json_extract(payload, '$.account_id') = ?
-		                  AND (state IN ('queued','running') OR (state = 'failed' AND run_at > ?)))`,
-		JobMailboxAction, accountID, now.UnixMilli(), accountID, JobMailboxAction, accountID, now.UnixMilli())
+		                  AND (state IN ('queued','running') OR (state = 'failed' AND run_at > ?)))`
+	args := []any{accountID, JobMailboxAction, accountID, now.UnixMilli()}
+	n, err := s.db.execIf(ctx, needed, args, `INSERT OR IGNORE INTO jobs(type, payload, run_at, key_id)
+		SELECT ?, json_object('account_id', ?), ?, 'system' WHERE `+needed,
+		append([]any{JobMailboxAction, accountID, now.UnixMilli()}, args...)...)
 	if err != nil {
 		return false, fmt.Errorf("store: ensure mailbox_action job: %w", err)
 	}
-	n, _ := res.RowsAffected()
 	return n > 0, nil
 }
 
@@ -822,7 +818,7 @@ func (s *SQLite) SaveTargetResults(ctx context.Context, id int64, results []Targ
 // applyResults schreibt Ergebnisse von Zielen und passt den Spiegel an
 // (Kopf von FinishAction); touchedBoxes sammelt die Ordner, deren Zähler
 // neu berechnet werden.
-func applyResults(ctx context.Context, tx *sql.Tx, id int64, kind string, results []TargetResult, ms int64, touchedBoxes map[int64]bool) error {
+func applyResults(ctx context.Context, tx *writeTx, id int64, kind string, results []TargetResult, ms int64, touchedBoxes map[int64]bool) error {
 	// V7: Ein MOVE je Quellordner; mit mehr als einer UID ist die
 	// Zuordnung alter zu neuer UID unsicher (go-imap sortiert die UID-Mengen,
 	// die Reihenfolge der COPYUID-Antwort geht verloren). Die neue
@@ -860,7 +856,7 @@ func applyResults(ctx context.Context, tx *sql.Tx, id int64, kind string, result
 // settlePending löst die offene Änderung einer Kopie auf: angenommen
 // (pending fällt) oder abgelehnt (Werte davor zurück). Nur, wenn die
 // Kopie noch die Änderung dieser Aktion trägt.
-func settlePending(ctx context.Context, tx *sql.Tx, actionID, messageID, mailboxID int64, accepted bool, now int64) error {
+func settlePending(ctx context.Context, tx *writeTx, actionID, messageID, mailboxID int64, accepted bool, now int64) error {
 	var raw sql.NullString
 	err := tx.QueryRowContext(ctx, `SELECT pending_flags FROM message_mailboxes WHERE message_id = ? AND mailbox_id = ?`,
 		messageID, mailboxID).Scan(&raw)
@@ -899,7 +895,7 @@ func settlePending(ctx context.Context, tx *sql.Tx, actionID, messageID, mailbox
 // moveLink trägt eine verschobene Kopie im Spiegel um. unsure: Sie kam mit
 // weiteren UIDs in einem MOVE (V7); die neue Verknüpfung bekommt dann
 // content_loaded = 0.
-func moveLink(ctx context.Context, tx *sql.Tx, actionID int64, r TargetResult, unsure bool, now int64) error {
+func moveLink(ctx context.Context, tx *writeTx, actionID int64, r TargetResult, unsure bool, now int64) error {
 	var uid int64
 	var seen, flagged, answered, draft, loaded int
 	var kw string

@@ -118,7 +118,7 @@ func (s *SQLite) WriteAuditArchive(ctx context.Context, path string, info map[st
 			_, _ = conn.ExecContext(context.WithoutCancel(ctx), `DETACH DATABASE arc`)
 		}
 	}()
-	tx, err := conn.BeginTx(ctx, nil)
+	tx, err := s.db.beginConn(ctx, conn)
 	if err != nil {
 		return "", err
 	}
@@ -137,7 +137,7 @@ func (s *SQLite) WriteAuditArchive(ctx context.Context, path string, info map[st
 	return FileSHA256(path)
 }
 
-func fillAuditArchive(ctx context.Context, tx *sql.Tx, create string, info map[string]string, ids []int64) error {
+func fillAuditArchive(ctx context.Context, tx *writeTx, create string, info map[string]string, ids []int64) error {
 	for _, q := range []string{create, `CREATE TABLE arc.archive_info (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return fmt.Errorf("store: audit archive: %w", err)

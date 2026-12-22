@@ -47,6 +47,9 @@ type RestoreOptions struct {
 	// damit die Schlüsselbund-Verweise der Konten (A10: Standard ist eine
 	// neue Kennung).
 	KeepIdentity bool
+	// BusyTimeout: [database] busy_timeout (Rolle Werkzeug, A17; 0 =
+	// Standard).
+	BusyTimeout time.Duration
 	// DBName ist der Dateiname der Datenbank im Datenverzeichnis.
 	DBName string
 	// Now ist in Tests ersetzbar.
@@ -238,7 +241,7 @@ func Restore(ctx context.Context, o RestoreOptions) (res RestoreResult, err erro
 
 	// 3. Datenbank: Schema wie im Manifest, migrieren, eigene Instanz;
 	// danach ist sie geschlossen.
-	if err = prepareDB(ctx, filepath.Join(work, o.DBName), m.SchemaVersion, o.KeepIdentity, now, &res); err != nil {
+	if err = prepareDB(ctx, filepath.Join(work, o.DBName), m.SchemaVersion, o.KeepIdentity, o.BusyTimeout, now, &res); err != nil {
 		return res, err
 	}
 
@@ -261,8 +264,8 @@ func Restore(ctx context.Context, o RestoreOptions) (res RestoreResult, err erro
 // prepareDB öffnet die kopierte Datenbank, prüft das Schema gegen das
 // Manifest, migriert und macht eine eigene Instanz daraus
 // (store.PrepareRestored, A10); sie ist danach geschlossen.
-func prepareDB(ctx context.Context, path string, schema int, keepIdentity bool, now func() time.Time, res *RestoreResult) (err error) {
-	st, err := store.Open(path)
+func prepareDB(ctx context.Context, path string, schema int, keepIdentity bool, busy time.Duration, now func() time.Time, res *RestoreResult) (err error) {
+	st, err := store.OpenWith(path, store.Options{BusyTimeout: busy})
 	if err != nil {
 		return err
 	}

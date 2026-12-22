@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -99,6 +100,28 @@ type app struct {
 	// docs/sicherheit.md, Abschnitt 4); open zieht dann auch keine
 	// Schlüsselbund-Einträge um.
 	noCredentials bool
+	// op ist die Operation des Kommandos (runBinding); leer bei mcp, doctor
+	// und restore. Aus ihr folgt die Rolle beim Warten auf die
+	// Schreibsperre (storeOptions).
+	op string
+	// cmd ist der Name des Kommandos ohne Argumente ("sync", "mcp",
+	// "draft push"); er steht in jeder Zeile des Logs (A17 Teil 4 (a)).
+	cmd string
+}
+
+// backgroundOps sind die Hintergrundläufe (A17 Teil 1 (b)): Sie warten bis
+// [database] busy_timeout_background auf die Schreibsperre. Alles andere,
+// auch mcp (stdio und HTTP) und doctor, ist ein Werkzeug und gibt nach
+// busy_timeout auf.
+var backgroundOps = []string{"audit.export", "backup.create", "import.run", "sync.run"}
+
+// storeOptions sind die Wartezeiten der Rolle dieses Prozesses.
+func (a *app) storeOptions() store.Options {
+	o := store.Options{BusyTimeout: a.cfg.Database.BusyTimeout, Log: a.log}
+	if slices.Contains(backgroundOps, a.op) {
+		o.Wait = a.cfg.Database.BusyTimeoutBackground
+	}
+	return o
 }
 
 // denyInspection schützt Prozesse mit Zugangsdaten (procguard); Tests
@@ -138,6 +161,11 @@ func parseLevel(s string) slog.Level {
 // open legt Datenverzeichnis, Log, Datenbank (mit Migration) und
 // Schlüsselbund an und baut den Executor mit SQLite-Audit.
 func (a *app) open(ctx context.Context) (*ops.Executor, error) {
+	x, err := a.openAll(ctx)
+	return x, ops.AsBusy(err, true) // der Handler lief noch nicht (A17 Teil 3)
+}
+
+func (a *app) openAll(ctx context.Context) (*ops.Executor, error) {
 	if a.exec != nil {
 		return a.exec, nil
 	}
@@ -153,7 +181,8 @@ func (a *app) open(ctx context.Context) (*ops.Executor, error) {
 		return nil, fmt.Errorf("log file: %w", err)
 	}
 	a.logFile = lf
-	a.log = slog.New(slog.NewJSONHandler(lf, &slog.HandlerOptions{Level: parseLevel(a.cfg.LogLevel)}))
+	a.log = slog.New(slog.NewJSONHandler(lf, &slog.HandlerOptions{Level: parseLevel(a.cfg.LogLevel)})).
+		With("pid", os.Getpid(), "cmd", a.cmd)
 	// Panics in Hilfsgoroutinen (crash.Go/Do) bereinigt ins Log (A02 A5).
 	crash.SetLogger(a.log)
 	// Vorhandenes Datenverzeichnis und Log nur für den Nutzer (A02 A3);
@@ -170,7 +199,7 @@ func (a *app) open(ctx context.Context) (*ops.Executor, error) {
 		a.log.Info("restricted permissions", "path", c.Path, "from", config.OctalMode(c.Old), "to", config.OctalMode(c.New))
 	}
 
-	st, err := store.Open(a.paths.Database)
+	st, err := store.OpenWith(a.paths.Database, a.storeOptions())
 	if err != nil {
 		return nil, err
 	}

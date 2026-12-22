@@ -237,7 +237,7 @@ func threadRecipientsAdded(draftKey string, c store.SentMessage) (ok bool, added
 // nicht der gespeicherte remote_state (A05 Teil 2, Bedingung f).
 func (s *Service) copyGone(ctx context.Context, d store.Draft) (bool, error) {
 	var state string
-	err := s.Store.DraftTx(ctx, func(x *store.DraftTx) error {
+	err := s.Store.DraftReadTx(ctx, func(x *store.DraftTx) error {
 		cur, err := x.Draft(d.ID)
 		if err != nil {
 			return err

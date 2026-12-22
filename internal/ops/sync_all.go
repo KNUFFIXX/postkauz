@@ -13,6 +13,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/crash"
 	"github.com/KNUFFIXX/postkauz/internal/oauth"
 	"github.com/KNUFFIXX/postkauz/internal/provider"
+	"github.com/KNUFFIXX/postkauz/internal/store"
 	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
@@ -92,9 +93,9 @@ func watchAllAccounts(ctx context.Context, repo AccountRepo, creds Credentials, 
 		status := func(msg string) {
 			var err error
 			if msg == "" {
-				_, err = repo.ClearAccountError(context.WithoutCancel(ctx), a.ID)
+				_, err = repo.ClearAccountError(store.Detach(ctx), a.ID)
 			} else {
-				err = repo.SetAccountStatus(context.WithoutCancel(ctx), a.ID, "error", msg)
+				err = repo.SetAccountStatus(store.Detach(ctx), a.ID, "error", msg)
 			}
 			if err != nil {
 				progress(Progress{Event: "account", Message: "could not record the account status: " + ErrorKinds(err)})
@@ -190,7 +191,7 @@ func watchAccount(ctx context.Context, name string, credFor func() (provider.Cre
 			thisWait, authErr = allRetryMax, err
 			marked.Store(true)
 			status(fmt.Sprintf("sync --watch --all: no credentials (%s) at %s; retrying every %s", credKind(err),
-				timefmt.UTCText(time.Now()), shortDur(allRetryMax)))
+				timefmt.StoredText(time.Now()), shortDur(allRetryMax)))
 			progress(Progress{Event: "account", Message: fmt.Sprintf("%s; retrying in %s (the other accounts go on)", err.Error(), shortDur(thisWait))})
 		} else {
 			var out SyncOutput
@@ -215,12 +216,12 @@ func watchAccount(ctx context.Context, name string, credFor func() (provider.Cre
 				thisWait, authErr = allRetryMax, err
 				marked.Store(true)
 				status(fmt.Sprintf("sync --watch --all: %s at %s; retrying every %s", credKind(err),
-					timefmt.UTCText(time.Now()), shortDur(allRetryMax)))
+					timefmt.StoredText(time.Now()), shortDur(allRetryMax)))
 				progress(Progress{Event: "account", Message: fmt.Sprintf("%s; retrying in %s (login errors are not retried sooner, to avoid locking the account; the other accounts go on)",
 					err.Error(), shortDur(thisWait))})
 			default:
 				status(fmt.Sprintf("sync --watch --all: stopped (%s) at %s; it runs again after a restart of the task", stopKind(err),
-					timefmt.UTCText(time.Now())))
+					timefmt.StoredText(time.Now())))
 				progress(Progress{Event: "account", Message: "stopped: " + err.Error() + "; the other accounts go on"})
 				return total, err
 			}

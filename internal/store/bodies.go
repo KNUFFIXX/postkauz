@@ -232,14 +232,12 @@ func (s *SQLite) PendingExtractions(ctx context.Context, accountID int64, limit 
 // Grund wieder auf pending (z. B. „pdftotext is not installed", nachdem
 // das Werkzeug installiert wurde); der Trigger legt den extract-Job an.
 func (s *SQLite) RequeueSkipped(ctx context.Context, accountID int64, reason string) (int, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE attachments SET extract_status = 'pending', extract_error = NULL
-		WHERE extract_status = 'skipped' AND extract_error = ?
-		  AND message_id IN (SELECT id FROM messages WHERE account_id = ?)`, reason, accountID)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	return int(n), nil
+	const skipped = `extract_status = 'skipped' AND extract_error = ?
+		  AND message_id IN (SELECT id FROM messages WHERE account_id = ?)`
+	args := []any{reason, accountID}
+	n, err := s.db.execIf(ctx, `EXISTS (SELECT 1 FROM attachments WHERE `+skipped+`)`, args,
+		`UPDATE attachments SET extract_status = 'pending', extract_error = NULL WHERE `+skipped, args...)
+	return int(n), err
 }
 
 // SetExtraction speichert das Ergebnis einer Extraktion.

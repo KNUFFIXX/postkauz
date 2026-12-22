@@ -913,7 +913,8 @@ func (s *Service) refreshRemote(ctx context.Context, accountID int64, rep *Check
 			continue
 		}
 		var state string
-		err := s.tx(ctx, func(x *store.DraftTx) error {
+		err := s.txIfNeeded(ctx, func(x *store.DraftTx) error {
+			state = ""
 			d, err := x.Draft(o.ID)
 			if err != nil {
 				return err

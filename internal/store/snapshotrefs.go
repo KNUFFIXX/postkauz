@@ -36,7 +36,7 @@ func ReadSnapshot(ctx context.Context, path string) (SnapshotContents, error) {
 	defer db.Close()
 	// Dieselben Abfragen wie für die offene Datenbank (nur s.db wird
 	// benutzt; keine Sperre, kein Pfad).
-	s := &SQLite{db: db}
+	s := &SQLite{db: &writeDB{DB: db}}
 	if out.Blobs, err = s.BlobReferences(ctx); err != nil {
 		return out, fmt.Errorf("store: snapshot: %w", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -62,7 +63,7 @@ func unixMilliUTC(ms int64) time.Time { return time.UnixMilli(ms).UTC() }
 
 // SQLite ist die Store-Implementierung auf modernc.org/sqlite.
 type SQLite struct {
-	db   *sql.DB
+	db   *writeDB
 	path string // "" bei :memory:
 	// plock ist die gehaltene Prozesssperre (geteilt; exklusiv nur während
 	// Migrate); nil bei :memory:.
@@ -90,18 +91,38 @@ type Options struct {
 	// BusyTimeout: so lange wartet eine Verbindung auf die Schreibsperre
 	// eines anderen Schreibers (0 = DefaultBusyTimeout). Tests mit
 	// absichtlich hoher Konkurrenz setzen mehr (Zusatz (d) zu T3: unter
-	// Volllast reichten 5 s nicht immer).
+	// Volllast reichten 5 s nicht immer). Dieses eine Stück lässt sich nicht
+	// abbrechen (dbwait.go).
 	BusyTimeout time.Duration
+	// Wait ist die gesamte Wartezeit der Rolle Hintergrund ([database]
+	// busy_timeout_background, A17): Der Store wiederholt Stücke von
+	// BusyTimeout, bis sie abgelaufen ist; das letzte angefangene Stück
+	// läuft zu Ende. Nicht größer als BusyTimeout: ein Stück (Werkzeuge).
+	Wait time.Duration
+	// Log bekommt Zeilen über langsame Schreibtransaktionen (nil: keine).
+	Log *slog.Logger
+	// SlowWrite ist die Schwelle dieser Zeilen (0 = DefaultSlowWrite; ein
+	// negativer Wert meldet jede Schreibtransaktion, für Tests).
+	SlowWrite time.Duration
 }
 
-// DefaultBusyTimeout ist die Wartezeit auf die Schreibsperre im Betrieb.
-const DefaultBusyTimeout = 5 * time.Second
+// DefaultBusyTimeout ist die Wartezeit auf die Schreibsperre im Betrieb
+// für Werkzeuge und das einzelne Stück im Hintergrund; DefaultBackgroundWait
+// die gesamte Wartezeit für Hintergrundläufe (A17).
+const (
+	DefaultBusyTimeout    = 5 * time.Second
+	DefaultBackgroundWait = 60 * time.Second
+)
 
 // OpenWith öffnet wie Open, mit Einstellungen.
 func OpenWith(path string, o Options) (st *SQLite, err error) {
 	busy := o.BusyTimeout
 	if busy <= 0 {
 		busy = DefaultBusyTimeout
+	}
+	slow := o.SlowWrite
+	if slow == 0 {
+		slow = DefaultSlowWrite
 	}
 	var plock *flock.Lock
 	if path != ":memory:" {
@@ -156,7 +177,7 @@ func OpenWith(path string, o Options) (st *SQLite, err error) {
 			_ = os.Chmod(f, 0o600)
 		}
 	}
-	st = &SQLite{db: db, plock: plock}
+	st = &SQLite{db: &writeDB{DB: db, wait: max(o.Wait, busy), log: o.Log, slow: slow}, plock: plock}
 	if path != ":memory:" {
 		st.path = path
 	}
@@ -379,7 +400,7 @@ func (s *SQLite) snapshot(ctx context.Context, next int) (string, error) {
 		return "", fmt.Errorf("store: snapshot before migration %04d: %w", next, err)
 	}
 	_ = f.Close()
-	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, name); err != nil {
+	if _, err := s.db.DB.ExecContext(ctx, `VACUUM INTO ?`, name); err != nil {
 		_ = os.Remove(name)
 		return "", fmt.Errorf("store: snapshot before migration %04d: %w", next, err)
 	}
@@ -442,8 +463,8 @@ func (s *SQLite) pruneSnapshots() int {
 // migrationChecks prüft vor einer Migration, ob die Daten passen; ein
 // Fehler bricht sie ab, bevor etwas geändert ist (keine stille
 // Bereinigung).
-var migrationChecks = map[int]func(context.Context, *sql.Tx) error{
-	17: func(ctx context.Context, tx *sql.Tx) error {
+var migrationChecks = map[int]func(context.Context, *writeTx) error{
+	17: func(ctx context.Context, tx *writeTx) error {
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM message_mailboxes WHERE uid <= 0`).Scan(&n); err != nil {
 			return err
@@ -456,7 +477,7 @@ var migrationChecks = map[int]func(context.Context, *sql.Tx) error{
 	// 0020 baut tags und message_tags mit den Regeln aus E5 neu: Bestehende
 	// Zeilen müssen sie schon erfüllen (bis S3 schrieb nichts in diese
 	// Tabellen; eine Zeile, die nicht passt, wird nicht still geändert).
-	20: func(ctx context.Context, tx *sql.Tx) error {
+	20: func(ctx context.Context, tx *writeTx) error {
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM tags
 			WHERE length(name) NOT BETWEEN 1 AND 64 OR name GLOB '*[^a-z0-9._-]*')
@@ -474,13 +495,13 @@ var migrationChecks = map[int]func(context.Context, *sql.Tx) error{
 // den ein früherer Zwischenbuild hinterlassen hat; die Datei auf main bleibt
 // unverändert (Rahmen 4: eine Migration auf main wird nie geändert). Die
 // Funktion läuft in der Transaktion der Migration, nach migrationChecks.
-var migrationRewrites = map[int]func(context.Context, *sql.Tx, string) (string, error){
+var migrationRewrites = map[int]func(context.Context, *writeTx, string) (string, error){
 	// Zusatz (b) der Prüfsitzung DRACO-PK09 zu T3: Eine Datenbank aus einem
 	// Zwischenbuild von T2 hat mailboxes.virtual_view schon auf Schema 20;
 	// dort scheiterte 0021 mit „duplicate column name“. Steht die Spalte
 	// schon da, entfällt nur das ALTER; die Kennzeichnung nach Namen läuft
 	// wie sonst. Werte außerhalb von 0/1 brechen ab (keine stille Bereinigung).
-	21: func(ctx context.Context, tx *sql.Tx, src string) (string, error) {
+	21: func(ctx context.Context, tx *writeTx, src string) (string, error) {
 		has, err := hasColumn(ctx, tx, "mailboxes", "virtual_view")
 		if err != nil || !has {
 			return src, err
@@ -505,7 +526,7 @@ const alter0021 = "ALTER TABLE mailboxes ADD COLUMN virtual_view INTEGER NOT NUL
 
 // hasColumn sagt, ob eine Tabelle eine Spalte hat (Namen nur aus festen
 // Konstanten, nie aus Eingaben).
-func hasColumn(ctx context.Context, tx *sql.Tx, table, column string) (bool, error) {
+func hasColumn(ctx context.Context, tx *writeTx, table, column string) (bool, error) {
 	var n int
 	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, table, column).Scan(&n)
 	return n > 0, err
@@ -524,7 +545,7 @@ var fkCheckTables = map[int][]string{
 
 // foreignKeyCheck prüft die Fremdschlüssel der Tabellen (nil = alle) und
 // nennt beim ersten Verstoß Tabelle, Zeile und Zieltabelle, nie Inhalte.
-func foreignKeyCheck(ctx context.Context, tx *sql.Tx, tables []string) error {
+func foreignKeyCheck(ctx context.Context, tx *writeTx, tables []string) error {
 	queries := []string{`PRAGMA foreign_key_check`}
 	if tables != nil {
 		queries = queries[:0]
@@ -572,7 +593,7 @@ func (s *SQLite) apply(ctx context.Context, m Migration) error {
 		}
 		defer func() { _, _ = conn.ExecContext(context.Background(), `PRAGMA foreign_keys=ON`) }()
 	}
-	tx, err := conn.BeginTx(ctx, nil)
+	tx, err := s.db.beginConn(ctx, conn)
 	if err != nil {
 		return err
 	}

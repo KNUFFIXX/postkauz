@@ -27,7 +27,8 @@ type PolicyRecord struct {
 // ihre Version. sha256 "" heißt: keine Datei, eingebaute Standards.
 func (s *SQLite) RecordPolicy(ctx context.Context, sha256, document string, now time.Time) (int64, error) {
 	var version int64
-	err := s.DraftTx(ctx, func(x *DraftTx) error {
+	err := s.DraftTxIfNeeded(ctx, func(x *DraftTx) error {
+		version = 0
 		last, ok, err := latestPolicy(ctx, x.tx)
 		if err != nil {
 			return err

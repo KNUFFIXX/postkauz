@@ -400,7 +400,7 @@ type draftOps struct {
 	cfg      DraftConfig
 	check    DraftChecker
 	// log nimmt Fehler auf, die eine Antwort nicht scheitern lassen
-	// (A15 Teil 0 (c): Prüfung similar_sent); nil = keine.
+	// (readFailed; A15 Teil 0 (c), A17 Teil 5 (a)); nil = keine.
 	log *slog.Logger
 	// similarSent ist die Prüfung „ähnliche gesendete Nachricht“
 	// (Standard svc.SimilarSent; Tests setzen einen Fehler ein, weil
@@ -1181,18 +1181,36 @@ func preview(d store.Draft, own string) DraftPreview {
 	return p
 }
 
+// PreviewMissingNote steht in notes, wenn der Entwurf gespeichert ist, sein
+// Text für die Vorschau sich aber nicht lesen ließ (A17 Teil 5 (a)).
+const PreviewMissingNote = "the draft is saved, but its preview text could not be read; see drafts.get"
+
+// readFailed schreibt einen Lesefehler nach dem Speichern ins Log: nur
+// Fehlerart und Entwurfs-ID, kein Inhalt.
+func (o *draftOps) readFailed(what string, draftID int64, err error) {
+	if o.log != nil {
+		o.log.Warn(what+" check failed", "draft_id", draftID, "error_kinds", ErrorKinds(err))
+	}
+}
+
 func (o *draftOps) writeOutput(ctx context.Context, acc string, res drafts.Result, notes []string, dry bool) (DraftsWriteOutput, error) {
+	// A17 Teil 5 (a), wie similar_sent seit A15 (Entschiedene Frage 105):
+	// Der Entwurf ist hier schon gespeichert. Scheitert nur noch ein Lesen
+	// für die Antwort, bleibt sie ein Erfolg ohne diesen Teil (sonst legte
+	// eine Wiederholung den Entwurf doppelt an).
 	d := res.Draft
 	own, orig, err := o.textParts(ctx, d, PreviewChars)
 	if err != nil {
-		return DraftsWriteOutput{}, err
+		o.readFailed("preview text", d.ID, err)
+		own, orig = "", nil
+		notes = append(notes, PreviewMissingNote)
 	}
 	out := DraftsWriteOutput{Source: DraftSource, DraftID: d.ID, Account: acc, Kind: d.Kind, Status: string(res.To), Changed: res.Changed,
 		MessageID: d.MessageIDHeader, OriginalID: d.InReplyToMsg, Preview: preview(d, own), Original: orig,
 		DerivedFromEmail: derivedEnvelope(d), Notes: []string{},
 		Remote: d.RemoteState, PushJobID: res.PushJobID, PreviewHash: d.PreviewHash, DryRun: dry}
 	if out.RemoteNote, _, err = o.noteFor(ctx, d); err != nil {
-		return DraftsWriteOutput{}, err
+		o.readFailed("remote_note", d.ID, err)
 	}
 	if drafts.Held(d, o.svc.Clock()) {
 		out.Remote, out.HoldUntil, out.HoldBy = drafts.RemoteHeld, rfc3339(d.Hold.Until), d.Hold.By
@@ -1208,12 +1226,12 @@ func (o *draftOps) writeOutput(ctx context.Context, acc string, res drafts.Resul
 		out.Warnings = append(out.Warnings, NoRecipientsWarning)
 	}
 	if differs, err := o.subjectDiffers(ctx, d); err != nil {
-		return DraftsWriteOutput{}, err
+		o.readFailed("subject", d.ID, err)
 	} else if differs {
 		out.Warnings = append(out.Warnings, SubjectDiffersWarning)
 	}
 	if tt, w, err := o.threadInTrash(ctx, d); err != nil {
-		return DraftsWriteOutput{}, err
+		o.readFailed("thread_in_trash", d.ID, err)
 	} else {
 		out.ThreadInTrash = tt
 		if w != "" {
@@ -1227,9 +1245,7 @@ func (o *draftOps) writeOutput(ctx context.Context, acc string, res drafts.Resul
 		// legte eine Wiederholung den Entwurf doppelt an). Ins Log nur
 		// Fehlerart und Entwurfs-ID, kein Inhalt.
 		if m, ok, err := o.similarSent(ctx, d); err != nil {
-			if o.log != nil {
-				o.log.Warn("similar_sent check failed", "draft_id", d.ID, "error_kinds", ErrorKinds(err))
-			}
+			o.readFailed("similar_sent", d.ID, err)
 		} else if ok {
 			out.Warnings = append(out.Warnings, SimilarSentWarning(m.ID, m.Date))
 		}

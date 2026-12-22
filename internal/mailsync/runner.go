@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/KNUFFIXX/postkauz/internal/actions"
 	"github.com/KNUFFIXX/postkauz/internal/blob"
 	"github.com/KNUFFIXX/postkauz/internal/drafts"
 	"github.com/KNUFFIXX/postkauz/internal/extract"
@@ -136,7 +137,10 @@ func (r *Runner) Sync(ctx context.Context, a store.Account, cred provider.Creden
 	if ex == nil {
 		ex = extract.New(extract.Options{})
 	}
-	eng := &Engine{Store: r.Store, Blobs: r.Blobs, Remote: remote, AccountID: a.ID, Log: r.Log, MaxMessageBytes: r.MaxMessageBytes}
+	// Jede Zeile aus Lauf und Takt nennt das Konto (A17 Teil 4 (a)); r.log()
+	// selbst bleibt ohne, dessen Zeilen tragen es schon.
+	log := r.log().With("account", a.Name)
+	eng := &Engine{Store: r.Store, Blobs: r.Blobs, Remote: remote, AccountID: a.ID, Log: log, MaxMessageBytes: r.MaxMessageBytes}
 	if progress != nil {
 		eng.Progress = func(ev Event) {
 			progress(ops.Progress{Event: ev.Kind, Mailbox: ev.Mailbox, Done: ev.Done, Total: ev.Total, Message: ev.Message})
@@ -144,7 +148,7 @@ func (r *Runner) Sync(ctx context.Context, a store.Account, cred provider.Creden
 	}
 	// Die Kontosperre schließt einen zweiten Sync dieses Kontos aus; ein
 	// laufender Job des Kontos stammt dann von einem abgebrochenen Prozess.
-	jr := &jobs.Runner{Store: r.Store, Blobs: r.Blobs, Extractor: ex, Log: r.Log, TakeOver: locked,
+	jr := &jobs.Runner{Store: r.Store, Blobs: r.Blobs, Extractor: ex, Log: log, TakeOver: locked,
 		Progress: func(ev jobs.Event) { eng.emit(Event{Kind: ev.Kind, Done: ev.Done, Total: ev.Total}) }}
 	eng.Jobs = jr
 	if r.Pusher != nil {
@@ -154,7 +158,13 @@ func (r *Runner) Sync(ctx context.Context, a store.Account, cred provider.Creden
 	}
 	if r.Actions != nil {
 		// mailbox_action (T2, E1): ebenso nur dieser Prozess.
-		eng.Actions = &Actions{Runner: r.Actions, Jobs: jr, Ensure: func(ctx context.Context, id int64) error {
+		// Unter --all teilen sich alle Konten r.Actions: je Konto eine Kopie
+		// mit eigenem Log, kein umgesetztes Feld.
+		act := r.Actions
+		if x, ok := act.(*actions.Runner); ok {
+			act = x.WithLog(log)
+		}
+		eng.Actions = &Actions{Runner: act, Jobs: jr, Ensure: func(ctx context.Context, id int64) error {
 			_, err := r.Store.EnsureActionJob(ctx, id, time.Now())
 			return err
 		}}

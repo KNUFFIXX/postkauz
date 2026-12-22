@@ -61,6 +61,7 @@ func newRoot(version string, stdin io.Reader, stdout, stderr io.Writer) (*cobra.
 	// Konfiguration und Pfade neu laden (newApp hat sie ohne Flags geladen,
 	// bevor die Flags gelesen waren).
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		a.cmd = strings.TrimPrefix(cmd.CommandPath(), root.Name()+" ")
 		var opts config.LoadOptions
 		opts.Profile, _ = cmd.Flags().GetString("profile")
 		opts.ConfigFile, _ = cmd.Flags().GetString("config")

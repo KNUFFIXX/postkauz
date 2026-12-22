@@ -69,6 +69,9 @@ type Config struct {
 	Retention Retention `toml:"retention"`
 	// HTTP: Abschnitt [http] (seit T5, ADR-010: mcp --http).
 	HTTP HTTP `toml:"http"`
+	// Database: Abschnitt [database] (seit A17): Wartezeiten auf die
+	// Schreibsperre der Datenbank.
+	Database Database `toml:"database"`
 	// Output: Abschnitt [output] (seit A15 Teil 1): Zeitzone der Ausgaben.
 	Output Output `toml:"output"`
 	// HTTPErr: Fehler in [http] beim Laden (unbekannter Schlüssel unter
@@ -432,6 +435,51 @@ type IMAP struct {
 	MaxMessageBytes int64 `toml:"max_message_bytes"`
 }
 
+// Database: Abschnitt [database] (A17 Teil 1): So lange wartet ein Prozess,
+// wenn ein anderer die Schreibsperre der Datenbank hält. Nach dem Laden
+// stehen hier die wirksamen Werte.
+type Database struct {
+	// BusyTimeout: Werkzeuge (CLI-Kommandos, MCP-Server, doctor) und ein
+	// einzelnes Stück im Hintergrund; es lässt sich nicht abbrechen,
+	// deshalb höchstens 5s.
+	BusyTimeout time.Duration `toml:"busy_timeout"`
+	// BusyTimeoutBackground: gesamte Wartezeit der Hintergrundläufe (sync,
+	// import, audit export, backup create), nicht kürzer als BusyTimeout.
+	BusyTimeoutBackground time.Duration `toml:"busy_timeout_background"`
+}
+
+// Standards und Grenzen für [database].
+const (
+	DefaultBusyTimeout           = 5 * time.Second
+	MinBusyTimeout               = time.Second
+	MaxBusyTimeout               = 5 * time.Second
+	DefaultBusyTimeoutBackground = 60 * time.Second
+	MaxBusyTimeoutBackground     = 90 * time.Second
+)
+
+// checkDatabase prüft [database] und setzt die Standards. set meldet, ob
+// ein Schlüssel in der Datei steht: Eine ausdrückliche 0 ist ein Fehler,
+// kein Standard.
+func checkDatabase(d *Database, set func(key string) bool) error {
+	for _, v := range []struct {
+		key      string
+		val      *time.Duration
+		def, max time.Duration
+	}{{"busy_timeout", &d.BusyTimeout, DefaultBusyTimeout, MaxBusyTimeout},
+		{"busy_timeout_background", &d.BusyTimeoutBackground, DefaultBusyTimeoutBackground, MaxBusyTimeoutBackground}} {
+		if !set(v.key) {
+			*v.val = v.def
+		} else if *v.val < MinBusyTimeout || *v.val > v.max {
+			return fmt.Errorf("config: database.%s %s is out of range (%s to %s; default %s)", v.key, *v.val, MinBusyTimeout, v.max, v.def)
+		}
+	}
+	if d.BusyTimeoutBackground < d.BusyTimeout {
+		return fmt.Errorf("config: database.busy_timeout_background %s is shorter than database.busy_timeout %s (defaults: %s and %s)",
+			d.BusyTimeoutBackground, d.BusyTimeout, DefaultBusyTimeoutBackground, DefaultBusyTimeout)
+	}
+	return nil
+}
+
 // MaxMessageBytesLimit ist Standard und Obergrenze von
 // imap.max_message_bytes: Größere Nachrichten nimmt auch der Blob-Store
 // nicht an (blob.DefaultMaxSize).
@@ -666,6 +714,9 @@ func LoadWith(opts LoadOptions) (Config, Paths, error) {
 	}
 	if v := cfg.IMAP.MaxMessageBytes; v != 0 && (v < MinMessageBytes || v > MaxMessageBytesLimit) {
 		return cfg, p, fmt.Errorf("config: imap.max_message_bytes %d is out of range (%d to %d; 0 = default)", v, MinMessageBytes, MaxMessageBytesLimit)
+	}
+	if err := checkDatabase(&cfg.Database, func(k string) bool { return md.IsDefined("database", k) }); err != nil {
+		return cfg, p, err
 	}
 	// [approval] ttl ist der neue Name für [draft] approval_ttl (E3); beide
 	// verschieden gesetzt ist mehrdeutig.

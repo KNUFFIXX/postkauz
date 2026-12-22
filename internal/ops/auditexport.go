@@ -865,7 +865,7 @@ func AuditExport(repo AuditRepo, defaultDir string) Operation {
 				}
 				// Der Nachweis zur geschriebenen Datei kommt auch nach
 				// Strg+C noch in die Datenbank, mit eigener Frist (Punkt 1c).
-				sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditGrace)
+				sctx, cancel := store.DetachGrace(ctx, auditGrace)
 				err := repo.SaveAuditExport(sctx, store.AuditExport{Day: p.f.Day, FirstEventID: p.f.FirstEventID, LastEventID: p.f.LastEventID,
 					SHA256: p.f.SHA256, Location: dir, ExportedAt: auditClock()})
 				cancel()

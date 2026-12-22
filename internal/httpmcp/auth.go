@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -66,6 +67,7 @@ const keyCacheMax = 256
 type keyAuth struct {
 	repo ops.KeyRepo
 	now  func() time.Time
+	log  *slog.Logger
 
 	mu    sync.Mutex
 	cache map[string]cachedKey // Hash des Schlüssels → Anmeldung
@@ -85,7 +87,9 @@ func (a *keyAuth) authenticate(ctx context.Context, token string, w audit.Writer
 	if hit && now.Sub(c.at) < keyCacheTTL && !now.Before(c.at) && (c.key.ExpiresAt.IsZero() || now.Before(c.key.ExpiresAt)) {
 		return keyPrincipal(c.key), nil
 	}
-	k, err := ops.AuthenticateKeyAudited(ctx, a.repo, w, transportHTTP, token, now)
+	k, err := ops.AuthenticateKeyAudited(ctx, a.repo, w, transportHTTP, token, now, func(name string) {
+		a.log.Warn("last use of the key not recorded: the database is busy", "key", name, "error", "busy")
+	})
 	switch {
 	case err == nil:
 	case errors.Is(err, ops.ErrKeyMissing), errors.Is(err, ops.ErrKeyInvalid):

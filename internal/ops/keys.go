@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/KNUFFIXX/postkauz/internal/audit"
@@ -114,10 +115,12 @@ var (
 // AuthenticateKey prüft einen Schlüssel im Klartext (MCP: POSTKAUZ_KEY) und
 // liefert den Prüfschlüssel der Policy. Verglichen wird der Hash in
 // konstanter Zeit gegen alle Schlüssel (wenige Zeilen); last_used_at wird
-// gesetzt. Das ist keine Operation des Registers, sondern die Anmeldung
+// gesetzt (höchstens einmal je Minute). Scheitert nur das an der
+// Schreibsperre der Datenbank, gilt die Anmeldung trotzdem, und onBusy
+// bekommt den Namen des Schlüssels (nie den Schlüssel) fürs Log. Das ist keine Operation des Registers, sondern die Anmeldung
 // davor: Der Executor braucht ihr Ergebnis.
-func AuthenticateKey(ctx context.Context, repo KeyRepo, plain string, now time.Time) (policy.Key, error) {
-	k, _, err := authenticateKey(ctx, repo, plain, now)
+func AuthenticateKey(ctx context.Context, repo KeyRepo, plain string, now time.Time, onBusy ...func(keyName string)) (policy.Key, error) {
+	k, _, err := authenticateKey(ctx, repo, plain, now, onBusy)
 	return k, err
 }
 
@@ -135,8 +138,8 @@ const OpAuthenticate = "keys.authenticate"
 // selbst und kein Teil davon. Scheitert das Schreiben, bleibt es bei der
 // Ablehnung (die Anmeldung ist ohnehin gescheitert); der Fehler der
 // Anmeldung geht an den Aufrufer.
-func AuthenticateKeyAudited(ctx context.Context, repo KeyRepo, w audit.Writer, transport string, plain string, now time.Time) (policy.Key, error) {
-	k, name, err := authenticateKey(ctx, repo, plain, now)
+func AuthenticateKeyAudited(ctx context.Context, repo KeyRepo, w audit.Writer, transport string, plain string, now time.Time, onBusy ...func(keyName string)) (policy.Key, error) {
+	k, name, err := authenticateKey(ctx, repo, plain, now, onBusy)
 	if err == nil || w == nil {
 		return k, err
 	}
@@ -156,7 +159,7 @@ func AuthenticateKeyAudited(ctx context.Context, repo KeyRepo, w audit.Writer, t
 	return k, err
 }
 
-func authenticateKey(ctx context.Context, repo KeyRepo, plain string, now time.Time) (policy.Key, string, error) {
+func authenticateKey(ctx context.Context, repo KeyRepo, plain string, now time.Time, onBusy []func(string)) (policy.Key, string, error) {
 	plain = strings.TrimSpace(plain)
 	if plain == "" {
 		return policy.Key{}, "", ErrKeyMissing
@@ -181,10 +184,47 @@ func authenticateKey(ctx context.Context, repo KeyRepo, plain string, now time.T
 	case "expired":
 		return policy.Key{}, found.Name, fmt.Errorf("%w: %s", ErrKeyExpired, found.Name)
 	}
-	if err := repo.TouchAPIKey(ctx, found.ID, now); err != nil {
+	switch err := touchKey(ctx, repo, *found, now); {
+	case store.IsBusy(err):
+		// A17 Teil 2 (b): Nur der Zeitpunkt fehlt; Widerruf und Ablauf sind
+		// oben geprüft. Der Aufrufer loggt es.
+		for _, f := range onBusy {
+			f(found.Name)
+		}
+	case err != nil:
 		return policy.Key{}, found.Name, err
 	}
 	return PolicyKey(*found), found.Name, nil
+}
+
+// touchEvery: last_used_at wird höchstens einmal je Minute geschrieben und
+// nach einem BUSY erst nach einer Minute wieder versucht. Das Warten auf
+// die Schreibsperre kostet die Anmeldung damit höchstens ein Stück je
+// Minute (`mcp --http` meldet sich alle 30 s neu an).
+const touchEvery = time.Minute
+
+// touchBusy: Hash des Schlüssels → Zeitpunkt des letzten BUSY in diesem
+// Prozess.
+var touchBusy sync.Map
+
+func touchKey(ctx context.Context, repo KeyRepo, k store.APIKey, now time.Time) error {
+	recent := func(at time.Time) bool {
+		age := now.Sub(at)
+		return !at.IsZero() && age >= 0 && age < touchEvery
+	}
+	if recent(k.LastUsedAt) {
+		return nil
+	}
+	if at, ok := touchBusy.Load(k.KeyHash); ok && recent(at.(time.Time)) {
+		return nil
+	}
+	err := repo.TouchAPIKey(ctx, k.ID, now)
+	if store.IsBusy(err) {
+		touchBusy.Store(k.KeyHash, now)
+	} else {
+		touchBusy.Delete(k.KeyHash)
+	}
+	return err
 }
 
 // KeyByName liefert den Prüfschlüssel eines aktiven Schlüssels per Namen
