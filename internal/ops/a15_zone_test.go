@@ -1,8 +1,10 @@
 package ops
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -243,4 +245,67 @@ func TestA15HoldUntilRoundTrip(t *testing.T) {
 	if v := a15Meta(t, e, "draft_hold_ended/"+itoa(out.DraftID)); !strings.HasSuffix(strings.Trim(v, `"`), "Z") {
 		t.Fatalf("stored hold end = %s", v)
 	}
+}
+
+// Nachbesserung 1 zu A15: Die Zone der Ausgaben ändert weder Audit-Export
+// noch Hash-Kette. Export ohne Zone, dann mit Zone: verify bleibt ok, ein
+// neuer Export und einer an einen anderen Ort gelingen und sind bytegleich;
+// nach dem Ausschalten der Zone bleibt verify ok.
+func TestA15AuditExportIgnoresZone(t *testing.T) {
+	e := newAdminEnv(t)
+	yesterday := time.Now().UTC().Add(-24 * time.Hour)
+	for i := 0; i < 3; i++ {
+		if err := e.st.ExecForTest(`INSERT INTO audit_events(ts, actor_type, operation, result) VALUES (?, 'system', 'sync.run', 'ok')`,
+			yesterday.Add(time.Duration(i)*time.Second).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	export := func(in map[string]any) AuditExportOutput {
+		t.Helper()
+		res, err := e.run(t, adminKey, "audit.export", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Output.(AuditExportOutput)
+	}
+	verifyOK := func(when string) {
+		t.Helper()
+		res, err := e.run(t, adminKey, "audit.verify", map[string]any{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := res.Output.(AuditVerifyOutput); v.Status != "ok" {
+			t.Fatalf("verify %s = %+v", when, v)
+		}
+	}
+	day1File := export(map[string]any{}).Files[0].File
+	before, err := os.ReadFile(day1File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifyOK("without zone")
+
+	a15Zone(t, "Europe/Berlin")
+	verifyOK("after switching the zone on")
+	ex := export(map[string]any{})
+	for _, f := range ex.Files {
+		b, err := os.ReadFile(f.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), `+01:00"`) || strings.Contains(string(b), `+02:00"`) {
+			t.Fatalf("export carries the output zone: %s", b)
+		}
+	}
+	other := export(map[string]any{"to": t.TempDir()})
+	after, err := os.ReadFile(other.Files[0].File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("export differs with a zone:\n%s\n%s", before, after)
+	}
+
+	timefmt.SetZone(nil)
+	verifyOK("after switching the zone off")
 }
