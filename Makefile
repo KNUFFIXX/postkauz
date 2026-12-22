@@ -48,7 +48,7 @@ race:
 # Version gepinnt (per `go list -m golang.org/x/vuln@latest` aufgelöst, nicht
 # geraten); braucht Netz (Modul-Proxy und vuln.go.dev), deshalb eigenes Ziel
 # und eigener CI-Job, nicht Teil von `make check`.
-GOVULNCHECK_VERSION ?= v1.9.0
+GOVULNCHECK_VERSION ?= v1.11.0
 vuln:
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
