@@ -294,56 +294,52 @@ func assignThread(ctx context.Context, q querier, account, mid int64, m thread.M
 // zu (Bestand von vor S1.6), nach Datum, in einer Transaktion. Liefert die
 // Zahl der zugeordneten Nachrichten (0 = nichts mehr zu tun).
 func (s *SQLite) ThreadUnassigned(ctx context.Context, accountID int64, limit int) (n int, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback()
-		}
-	}()
-	rows, err := tx.QueryContext(ctx, `SELECT id, COALESCE(message_id_header, ''), subject, refs, COALESCE(in_reply_to, ''),
+	err = s.db.writeIfNeeded(ctx, func(tx *writeTx) error {
+		n = 0
+		rows, err := tx.QueryContext(ctx, `SELECT id, COALESCE(message_id_header, ''), subject, refs, COALESCE(in_reply_to, ''),
 		date_header, internal_date, from_addr, to_addrs, cc_addrs FROM messages WHERE account_id = ? AND thread_id IS NULL
 		ORDER BY `+msgDate+`, id LIMIT ?`, accountID, limit)
-	if err != nil {
-		return 0, err
-	}
-	type item struct {
-		id int64
-		m  thread.Message
-	}
-	var items []item
-	for rows.Next() {
-		var it item
-		var refs, irt, from, to, cc string
-		var dh, idate sql.NullInt64
-		if err := rows.Scan(&it.id, &it.m.MessageID, &it.m.Subject, &refs, &irt, &dh, &idate, &from, &to, &cc); err != nil {
-			_ = rows.Close()
-			return 0, err
+		if err != nil {
+			return err
 		}
-		_ = json.Unmarshal([]byte(refs), &it.m.References)
-		it.m.Participants = participants(from, json.RawMessage(to), json.RawMessage(cc), nil)
-		if irt != "" {
-			it.m.InReplyTo = []string{irt}
+		type item struct {
+			id int64
+			m  thread.Message
 		}
-		switch {
-		case dh.Valid:
-			it.m.Date = time.UnixMilli(dh.Int64).UTC()
-		case idate.Valid:
-			it.m.Date = time.UnixMilli(idate.Int64).UTC()
+		var items []item
+		for rows.Next() {
+			var it item
+			var refs, irt, from, to, cc string
+			var dh, idate sql.NullInt64
+			if err := rows.Scan(&it.id, &it.m.MessageID, &it.m.Subject, &refs, &irt, &dh, &idate, &from, &to, &cc); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			_ = json.Unmarshal([]byte(refs), &it.m.References)
+			it.m.Participants = participants(from, json.RawMessage(to), json.RawMessage(cc), nil)
+			if irt != "" {
+				it.m.InReplyTo = []string{irt}
+			}
+			switch {
+			case dh.Valid:
+				it.m.Date = time.UnixMilli(dh.Int64).UTC()
+			case idate.Valid:
+				it.m.Date = time.UnixMilli(idate.Int64).UTC()
+			}
+			items = append(items, it)
 		}
-		items = append(items, it)
-	}
-	if err := rows.Close(); err != nil {
-		return 0, err
-	}
-	for _, it := range items {
-		if err := assignThread(ctx, tx, accountID, it.id, it.m); err != nil {
-			return 0, err
+		if err := rows.Close(); err != nil {
+			return err
 		}
-	}
-	return len(items), tx.Commit()
+		for _, it := range items {
+			if err := assignThread(ctx, tx, accountID, it.id, it.m); err != nil {
+				return err
+			}
+		}
+		n = len(items)
+		return nil
+	})
+	return n, err
 }
 
 // Thread ist ein Thread mit seinen Kennzahlen.

@@ -101,6 +101,9 @@ type Options struct {
 	Wait time.Duration
 	// Log bekommt Zeilen über langsame Schreibtransaktionen (nil: keine).
 	Log *slog.Logger
+	// SlowWrite ist die Schwelle dieser Zeilen (0 = DefaultSlowWrite; ein
+	// negativer Wert meldet jede Schreibtransaktion, für Tests).
+	SlowWrite time.Duration
 }
 
 // DefaultBusyTimeout ist die Wartezeit auf die Schreibsperre im Betrieb
@@ -116,6 +119,10 @@ func OpenWith(path string, o Options) (st *SQLite, err error) {
 	busy := o.BusyTimeout
 	if busy <= 0 {
 		busy = DefaultBusyTimeout
+	}
+	slow := o.SlowWrite
+	if slow == 0 {
+		slow = DefaultSlowWrite
 	}
 	var plock *flock.Lock
 	if path != ":memory:" {
@@ -170,7 +177,7 @@ func OpenWith(path string, o Options) (st *SQLite, err error) {
 			_ = os.Chmod(f, 0o600)
 		}
 	}
-	st = &SQLite{db: &writeDB{DB: db, wait: max(o.Wait, busy), log: o.Log}, plock: plock}
+	st = &SQLite{db: &writeDB{DB: db, wait: max(o.Wait, busy), log: o.Log, slow: slow}, plock: plock}
 	if path != ":memory:" {
 		st.path = path
 	}

@@ -402,10 +402,12 @@ func (s *SQLite) SentBoxMark(ctx context.Context, mailboxID int64) (uidValidity,
 	return uint32(uv), uint32(u), true, nil
 }
 
-// SetSentBoxMark setzt die Marke eines Gesendet-Ordners.
+// SetSentBoxMark setzt die Marke eines Gesendet-Ordners (nur einen neuen
+// Wert).
 func (s *SQLite) SetSentBoxMark(ctx context.Context, mailboxID int64, uidValidity, uid uint32) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO meta(key, value) VALUES (?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, sentBoxMarkKey(mailboxID), fmt.Sprintf("%d:%d", uidValidity, uid))
+	key, val := sentBoxMarkKey(mailboxID), fmt.Sprintf("%d:%d", uidValidity, uid)
+	_, err := s.db.execIf(ctx, `NOT EXISTS (SELECT 1 FROM meta WHERE key = ? AND value = ?)`, []any{key, val},
+		`INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, val)
 	return err
 }
 

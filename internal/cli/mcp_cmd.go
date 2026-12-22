@@ -87,7 +87,9 @@ func mcpCmd(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			key, err := ops.AuthenticateKeyAudited(ctx, a.st, a.st.AuditWriter(), "stdio", plain, time.Now())
+			key, err := ops.AuthenticateKeyAudited(ctx, a.st, a.st.AuditWriter(), "stdio", plain, time.Now(), func(name string) {
+				a.log.Warn("last use of the key not recorded: the database is busy", "key", name, "error", "busy")
+			})
 			if err != nil {
 				return err
 			}

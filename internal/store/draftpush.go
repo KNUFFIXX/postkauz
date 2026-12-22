@@ -101,13 +101,15 @@ func (s *SQLite) DraftPushQueue(ctx context.Context, accountID int64, retry bool
 // Fehler erst später fällig ist, bleibt, wie er ist. Liefert, ob einer
 // angelegt wurde.
 func (s *SQLite) EnsureDraftPushJob(ctx context.Context, accountID int64, now time.Time) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO jobs(type, payload, run_at, key_id)
-		SELECT ?, json_object('account_id', ?), ?, 'system' WHERE EXISTS (SELECT 1 FROM drafts WHERE account_id = ? AND `+draftPushPendingAt(now)+`)`,
-		JobDraftPush, accountID, now.UnixMilli(), accountID)
+	needed := `EXISTS (SELECT 1 FROM drafts WHERE account_id = ? AND ` + draftPushPendingAt(now) + `)
+		  AND NOT EXISTS (SELECT 1 FROM jobs WHERE type = ? AND json_extract(payload, '$.account_id') = ? AND state IN ('queued','running'))`
+	args := []any{accountID, JobDraftPush, accountID}
+	n, err := s.db.execIf(ctx, needed, args, `INSERT OR IGNORE INTO jobs(type, payload, run_at, key_id)
+		SELECT ?, json_object('account_id', ?), ?, 'system' WHERE `+needed,
+		append([]any{JobDraftPush, accountID, now.UnixMilli()}, args...)...)
 	if err != nil {
 		return false, fmt.Errorf("store: ensure draft_push job: %w", err)
 	}
-	n, _ := res.RowsAffected()
 	return n > 0, nil
 }
 

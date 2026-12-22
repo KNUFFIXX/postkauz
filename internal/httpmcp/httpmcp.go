@@ -168,7 +168,7 @@ func New(d Deps) (*Server, error) {
 
 	switch h.Auth {
 	case config.HTTPAuthKey:
-		s.auth = &keyAuth{repo: d.Keys, now: d.Now}
+		s.auth = &keyAuth{repo: d.Keys, now: d.Now, log: d.Log}
 	case config.HTTPAuthOAuth:
 		if d.HTTPClient == nil {
 			d.HTTPClient = newASClient()

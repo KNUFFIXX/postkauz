@@ -54,42 +54,35 @@ var ErrJobLost = errors.New("store: job is no longer locked by this worker")
 // Syncs, ein anderer Arbeiter für dieses Konto kann also nicht laufen
 // (z. B. nach kill -9 ohne Wartezeit fortsetzen). ok = false: nichts zu tun.
 func (s *SQLite) ClaimJob(ctx context.Context, typ string, accountID int64, owner string, lease time.Duration, takeOver bool) (j Job, ok bool, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return j, false, err
-	}
-	defer func() {
-		if err != nil || !ok {
-			_ = tx.Rollback()
+	err = s.db.writeIfNeeded(ctx, func(tx *writeTx) error {
+		j, ok = Job{}, false
+		now := time.Now().UnixMilli()
+		var runAt int64
+		var lockedAt sql.NullInt64
+		err := tx.QueryRowContext(ctx, `SELECT id, state, attempts, COALESCE(last_error, ''), run_at, locked_at FROM jobs
+			WHERE type = ? AND state IN ('queued','running') AND json_extract(payload, '$.account_id') = ?`, typ, accountID).
+			Scan(&j.ID, &j.State, &j.Attempts, &j.LastError, &runAt, &lockedAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
 		}
-	}()
-	now := time.Now().UnixMilli()
-	var runAt int64
-	var lockedAt sql.NullInt64
-	err = tx.QueryRowContext(ctx, `SELECT id, state, attempts, COALESCE(last_error, ''), run_at, locked_at FROM jobs
-		WHERE type = ? AND state IN ('queued','running') AND json_extract(payload, '$.account_id') = ?`, typ, accountID).
-		Scan(&j.ID, &j.State, &j.Attempts, &j.LastError, &runAt, &lockedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return j, false, nil
-	}
-	if err != nil {
-		return j, false, err
-	}
-	switch {
-	case j.State == "queued" && runAt > now:
-		return j, false, nil // noch nicht fällig (Wiederholung nach Fehler)
-	case j.State == "running" && !takeOver && lockedAt.Valid && lockedAt.Int64 > now-lease.Milliseconds():
-		return j, false, nil // ein anderer Arbeiter ist dran
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'running', locked_by = ?, locked_at = ? WHERE id = ?`,
-		owner, now, j.ID); err != nil {
-		return j, false, err
-	}
-	j.Type, j.AccountID, j.State = typ, accountID, "running"
-	if err = tx.Commit(); err != nil {
-		return j, false, err
-	}
-	return j, true, nil
+		if err != nil {
+			return err
+		}
+		switch {
+		case j.State == "queued" && runAt > now:
+			return nil // noch nicht fällig (Wiederholung nach Fehler)
+		case j.State == "running" && !takeOver && lockedAt.Valid && lockedAt.Int64 > now-lease.Milliseconds():
+			return nil // ein anderer Arbeiter ist dran
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'running', locked_by = ?, locked_at = ? WHERE id = ?`,
+			owner, now, j.ID); err != nil {
+			return err
+		}
+		j.Type, j.AccountID, j.State = typ, accountID, "running"
+		ok = true
+		return nil
+	})
+	return j, ok && err == nil, err
 }
 
 // TouchJob verlängert die Sperre eines laufenden Jobs (nach jedem Schritt).
@@ -175,7 +168,9 @@ func (s *SQLite) FailJob(ctx context.Context, id int64, owner, errText string, m
 // PruneJobs löscht erledigte und endgültig gescheiterte Jobs, die älter
 // als before sind (die Tabelle bleibt klein).
 func (s *SQLite) PruneJobs(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM jobs WHERE state IN ('done','failed') AND run_at < ?`, before.UnixMilli())
+	const old = `state IN ('done','failed') AND run_at < ?`
+	at := before.UnixMilli()
+	_, err := s.db.execIf(ctx, `EXISTS (SELECT 1 FROM jobs WHERE `+old+`)`, []any{at}, `DELETE FROM jobs WHERE `+old, at)
 	return err
 }
 

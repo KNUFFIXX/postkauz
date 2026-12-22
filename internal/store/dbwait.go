@@ -33,9 +33,9 @@ import (
 //   - der Audit-Eintrag oauth.refresh (OnePiece): Währenddessen steht eine
 //     offene, nicht angemeldete Verbindung zum Mailserver still.
 
-// slowWrite: Ab dieser Dauer (Warten oder Halten) schreibt der Store eine
-// Zeile „slow write transaction" (A17 Teil 4 (c)). Tests setzen sie herab.
-var slowWrite = 2 * time.Second
+// DefaultSlowWrite: Ab dieser Dauer (Warten oder Halten) schreibt der Store
+// eine Zeile „slow write transaction" (A17 Teil 4 (c)).
+const DefaultSlowWrite = 2 * time.Second
 
 // minBusyPause: Kommt BUSY zurück, ohne dass SQLite gewartet hat, kreist
 // die Wiederholung nicht ungebremst.
@@ -107,6 +107,7 @@ type writeDB struct {
 	// Stück heißt: keine Wiederholung (Rolle Werkzeug).
 	wait time.Duration
 	log  *slog.Logger // nil: keine Zeilen über langsame Transaktionen
+	slow time.Duration
 }
 
 // retry ruft fn, bis es etwas anderes als BUSY liefert, die Wartezeit
@@ -184,6 +185,112 @@ type writeTx struct {
 	waited time.Duration
 	begun  time.Time
 	ended  bool
+	// probe: Vorprüfung in einer Lese-Transaktion (writeIfNeeded);
+	// wouldWrite: Ein Befehl hätte geschrieben.
+	probe      bool
+	wouldWrite bool
+}
+
+// errWouldWrite: Eine Vorprüfung ist bei Schreibarbeit angekommen.
+var errWouldWrite = errors.New("store: the read-only check found something to write")
+
+// ExecContext schreibt; in der Vorprüfung meldet es nur die Arbeit.
+func (t *writeTx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if t.probe {
+		t.wouldWrite = true
+		return nil, errWouldWrite
+	}
+	return t.Tx.ExecContext(ctx, query, args...)
+}
+
+// PrepareContext dient im Store nur dem Schreiben (index.go).
+func (t *writeTx) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
+	if t.probe {
+		t.wouldWrite = true
+		return nil, errWouldWrite
+	}
+	return t.Tx.PrepareContext(ctx, query)
+}
+
+// QueryContext liest; INSERT … RETURNING u. Ä. gilt in der Vorprüfung als
+// Schreiben.
+func (t *writeTx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if t.probe && !isSelect(query) {
+		t.wouldWrite = true
+		return nil, errWouldWrite
+	}
+	return t.Tx.QueryContext(ctx, query, args...)
+}
+
+// QueryRowContext wie QueryContext; *sql.Row trägt keinen eigenen Fehler,
+// deshalb kommt in der Vorprüfung eine leere Zeile zurück (ihr Ergebnis
+// zählt nicht, writeIfNeeded sieht nur wouldWrite).
+func (t *writeTx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if t.probe && !isSelect(query) {
+		t.wouldWrite = true
+		return t.Tx.QueryRowContext(ctx, `SELECT 1 WHERE 0`)
+	}
+	return t.Tx.QueryRowContext(ctx, query, args...)
+}
+
+// isSelect: Im Store beginnt jede reine Abfrage in einer Transaktion mit
+// SELECT; alles andere gilt vorsichtshalber als Schreiben.
+func isSelect(query string) bool {
+	q := strings.TrimLeft(query, " \t\r\n")
+	return len(q) >= 6 && strings.EqualFold(q[:6], "SELECT")
+}
+
+// probe führt fn in einer Lese-Transaktion aus: einheitlicher Stand ohne
+// Schreibsperre (modernc beginnt mit ReadOnly trotz _txlock=immediate ohne
+// sie). Geschrieben wird darin nie: Schreibbefehle erreichen SQLite nicht.
+// wouldWrite: fn ist bei einem angekommen, sein Ergebnis zählt dann nicht.
+func (d *writeDB) probe(ctx context.Context, fn func(*writeTx) error) (wouldWrite bool, err error) {
+	tx, err := d.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	t := &writeTx{Tx: tx, db: d, probe: true, ended: true}
+	err = fn(t)
+	return t.wouldWrite, err
+}
+
+// writeIfNeeded nimmt die Schreibsperre nur, wenn fn etwas zu schreiben hat
+// (A17 Teil 2): fn läuft zuerst lesend (probe). Kommt es dort ohne
+// Schreibbefehl aus, gilt sein Ergebnis. Sonst endet die Lese-Transaktion,
+// und fn läuft von vorn in einer Schreibtransaktion, prüft dort also alles
+// noch einmal; dazwischen kann ein anderer Prozess geschrieben haben. So
+// steht jede Bedingung nur einmal da. fn setzt seine Ergebnisse am Anfang
+// zurück und hat keine Wirkung außerhalb der Transaktion.
+func (d *writeDB) writeIfNeeded(ctx context.Context, fn func(*writeTx) error) error {
+	if would, err := d.probe(ctx, fn); !would {
+		return err
+	}
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// execIf führt einen einzelnen Schreibbefehl nur aus, wenn die Bedingung
+// cond (ein SQL-Ausdruck) lesend zutrifft; der Befehl enthält dieselbe
+// Bedingung und prüft sie damit noch einmal. Liefert die Zahl der Zeilen.
+func (d *writeDB) execIf(ctx context.Context, cond string, condArgs []any, query string, args ...any) (int64, error) {
+	var needed bool
+	if err := d.DB.QueryRowContext(ctx, `SELECT `+cond, condArgs...).Scan(&needed); err != nil || !needed {
+		return 0, err
+	}
+	res, err := d.ExecContext(ctx, query, args...)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }
 
 // Commit schließt ab; ein Fehler wird nie wiederholt.
@@ -220,7 +327,7 @@ func (d *writeDB) callers() []uintptr {
 // logSlow schreibt eine Zeile, wenn Warten oder Halten zu lange dauerte:
 // nur Funktionsname und Zeiten, nie SQL oder Werte.
 func (d *writeDB) logSlow(pcs []uintptr, waited, held time.Duration) {
-	if d.log == nil || (waited <= slowWrite && held <= slowWrite) {
+	if d.log == nil || (waited <= d.slow && held <= d.slow) {
 		return
 	}
 	d.log.Warn("slow write transaction", "func", callerName(pcs), "wait_ms", waited.Milliseconds(), "hold_ms", held.Milliseconds())
@@ -235,7 +342,8 @@ func callerName(pcs []uintptr) string {
 	for {
 		f, more := frames.Next()
 		name := f.Function[strings.LastIndexByte(f.Function, '/')+1:]
-		if !strings.HasPrefix(name, "store.(*writeDB).") && !strings.HasPrefix(name, "store.(*SQLite).DraftTx") {
+		if !strings.HasPrefix(name, "store.(*writeDB).") && !strings.HasPrefix(name, "store.(*SQLite).DraftTx") &&
+			!strings.HasPrefix(name, "drafts.(*Service).tx") {
 			return name
 		}
 		if !more {

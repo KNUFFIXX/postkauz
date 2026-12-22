@@ -94,7 +94,17 @@ var errDryRun = errors.New("drafts: dry run")
 // tx führt fn in einer Schreibtransaktion aus; im Trockenlauf wird sie
 // nach erfolgreichem fn zurückgerollt.
 func (s *Service) tx(ctx context.Context, fn func(*store.DraftTx) error) error {
-	err := s.Store.DraftTx(ctx, func(x *store.DraftTx) error {
+	return s.txVia(ctx, s.Store.DraftTx, fn)
+}
+
+// txIfNeeded ist tx, nimmt die Schreibsperre aber nur, wenn fn etwas zu
+// schreiben hat; fn kann zweimal laufen (store.DraftTxIfNeeded).
+func (s *Service) txIfNeeded(ctx context.Context, fn func(*store.DraftTx) error) error {
+	return s.txVia(ctx, s.Store.DraftTxIfNeeded, fn)
+}
+
+func (s *Service) txVia(ctx context.Context, run func(context.Context, func(*store.DraftTx) error) error, fn func(*store.DraftTx) error) error {
+	err := run(ctx, func(x *store.DraftTx) error {
 		if err := fn(x); err != nil {
 			return err
 		}
@@ -956,7 +966,8 @@ func (s *Service) systemEvent(now time.Time, op, reason string, d store.Draft, f
 func (s *Service) ExpireApprovals(ctx context.Context, accountID int64) ([]int64, error) {
 	now := s.now()
 	var out []int64
-	err := s.tx(ctx, func(x *store.DraftTx) error {
+	err := s.txIfNeeded(ctx, func(x *store.DraftTx) error {
+		out = nil
 		ids, err := x.ExpiredDraftIDs(now, accountID)
 		if err != nil {
 			return err

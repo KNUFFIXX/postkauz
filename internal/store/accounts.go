@@ -331,12 +331,10 @@ func (s *SQLite) SetAccountStatus(ctx context.Context, id int64, status, lastErr
 // ein Fehler aus einem früheren Prozess, Nachprüfung zu fd70f19 Punkt 3).
 // Andere Status bleiben. changed: Es gab etwas zu löschen.
 func (s *SQLite) ClearAccountError(ctx context.Context, id int64) (changed bool, err error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE accounts SET status = 'ok', last_error = NULL WHERE id = ? AND status = 'error'`, id)
-	if err != nil {
-		return false, err
-	}
-	n, _ := res.RowsAffected()
-	return n > 0, nil
+	const failed = `id = ? AND status = 'error'`
+	n, err := s.db.execIf(ctx, `EXISTS (SELECT 1 FROM accounts WHERE `+failed+`)`, []any{id},
+		`UPDATE accounts SET status = 'ok', last_error = NULL WHERE `+failed, id)
+	return n > 0, err
 }
 
 // aliasesJSON speichert die Aliasse als JSON-Liste (nil = []).
