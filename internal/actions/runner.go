@@ -123,6 +123,14 @@ func (r *Runner) log() *slog.Logger {
 	return r.Log
 }
 
+// WithLog liefert eine Kopie mit eigenem Log (je Konto; der Runner selbst
+// bleibt unverändert, mehrere Konten teilen ihn).
+func (r *Runner) WithLog(l *slog.Logger) *Runner {
+	c := *r
+	c.Log = l
+	return &c
+}
+
 // Pending meldet, ob das Konto ausführbare Aktionen hat.
 func (r *Runner) Pending(ctx context.Context, accountID int64) (bool, error) {
 	if _, err := r.Store.ExpireActions(ctx, r.now()); err != nil {

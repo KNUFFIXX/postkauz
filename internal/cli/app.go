@@ -104,6 +104,9 @@ type app struct {
 	// und restore. Aus ihr folgt die Rolle beim Warten auf die
 	// Schreibsperre (storeOptions).
 	op string
+	// cmd ist der Name des Kommandos ohne Argumente ("sync", "mcp",
+	// "draft push"); er steht in jeder Zeile des Logs (A17 Teil 4 (a)).
+	cmd string
 }
 
 // backgroundOps sind die Hintergrundläufe (A17 Teil 1 (b)): Sie warten bis
@@ -114,7 +117,7 @@ var backgroundOps = []string{"audit.export", "backup.create", "import.run", "syn
 
 // storeOptions sind die Wartezeiten der Rolle dieses Prozesses.
 func (a *app) storeOptions() store.Options {
-	o := store.Options{BusyTimeout: a.cfg.Database.BusyTimeout}
+	o := store.Options{BusyTimeout: a.cfg.Database.BusyTimeout, Log: a.log}
 	if slices.Contains(backgroundOps, a.op) {
 		o.Wait = a.cfg.Database.BusyTimeoutBackground
 	}
@@ -178,7 +181,8 @@ func (a *app) openAll(ctx context.Context) (*ops.Executor, error) {
 		return nil, fmt.Errorf("log file: %w", err)
 	}
 	a.logFile = lf
-	a.log = slog.New(slog.NewJSONHandler(lf, &slog.HandlerOptions{Level: parseLevel(a.cfg.LogLevel)}))
+	a.log = slog.New(slog.NewJSONHandler(lf, &slog.HandlerOptions{Level: parseLevel(a.cfg.LogLevel)})).
+		With("pid", os.Getpid(), "cmd", a.cmd)
 	// Panics in Hilfsgoroutinen (crash.Go/Do) bereinigt ins Log (A02 A5).
 	crash.SetLogger(a.log)
 	// Vorhandenes Datenverzeichnis und Log nur für den Nutzer (A02 A3);

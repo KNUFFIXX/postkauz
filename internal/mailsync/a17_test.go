@@ -7,13 +7,16 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/KNUFFIXX/postkauz/internal/actions"
 	"github.com/KNUFFIXX/postkauz/internal/drafts"
 	"github.com/KNUFFIXX/postkauz/internal/ops"
+	"github.com/KNUFFIXX/postkauz/internal/provider"
 	"github.com/KNUFFIXX/postkauz/internal/store"
 )
 
@@ -55,6 +58,12 @@ func (s *syncBuffer) lines(t *testing.T) (out []map[string]any) {
 	}
 	s.b.Reset()
 	return out
+}
+
+func (s *syncBuffer) raw() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return strings.Split(strings.TrimSpace(s.b.String()), "\n")
 }
 
 // reopen öffnet dieselbe Datenbank mit anderen Einstellungen und hängt den
@@ -145,5 +154,57 @@ func TestA17IdleTickUnderForeignLock(t *testing.T) {
 	}
 	if !slices.Contains([]string{"done", ""}, func() string { s, _ := e.jobState(t); return s }()) {
 		t.Error("draft_push job is not done")
+	}
+}
+
+// Teil 4 (a), (d): Unter --all teilen sich die Konten Log und
+// actions.Runner; jede Zeile aus Lauf und Takt nennt ihr Konto genau einmal.
+func TestA17LogNamesAccount(t *testing.T) {
+	e := newRequestEnv(t)
+	var buf syncBuffer
+	l := slog.New(slog.NewJSONHandler(&buf, nil))
+	shared := &actions.Runner{Store: e.st, Blobs: e.blobs, Log: l}
+	e.runner.Log, e.runner.Actions = l, shared
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := e.account(t)
+	if _, err := e.st.CreateAccount(ctx, store.Account{Name: "zwei", Email: "zwei@example.org", Host: "127.0.0.1",
+		Port: 1, TLS: "none", Username: testUser, AuthType: "password", CredentialRef: "account/zwei", InsecureTestServer: true}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := e.st.AccountByName(ctx, "zwei")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	var rounds atomic.Int32
+	done := func(p ops.Progress) {
+		if p.Event == "round" && rounds.Add(1) == 2 {
+			cancel() // beide Konten haben ihre erste Runde
+		}
+	}
+	for _, a := range []store.Account{first, second} {
+		wg.Go(func() {
+			_, _ = e.runner.Sync(ctx, a, provider.PasswordCredential(testPass), ops.SyncOptions{Watch: true, Interval: time.Hour,
+				JobsInterval: 50 * time.Millisecond}, done)
+		})
+	}
+	wg.Wait()
+	seen := map[string]int{}
+	for _, raw := range buf.raw() {
+		if n := strings.Count(raw, `"account":`); n != 1 {
+			t.Errorf("%d account fields: %s", n, raw)
+		}
+		var m struct{ Account string }
+		if err := json.Unmarshal([]byte(raw), &m); err != nil {
+			t.Fatal(err)
+		}
+		seen[m.Account]++
+	}
+	if seen["demo"] == 0 || seen["zwei"] == 0 || len(seen) != 2 {
+		t.Fatalf("lines per account = %v", seen)
+	}
+	if shared.Log != l {
+		t.Fatal("the shared actions runner was changed")
 	}
 }

@@ -1,11 +1,15 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -226,5 +230,64 @@ func TestA17IsBusy(t *testing.T) {
 	_, other := st.db.ExecContext(context.Background(), `INSERT INTO nowhere VALUES (1)`)
 	if other == nil || IsBusy(other) || IsBusy(nil) || IsBusy(errors.New("database is locked (5) (SQLITE_BUSY)")) || IsBusy(ErrDatabaseBusy) {
 		t.Fatalf("wrongly recognised as busy (%v)", other)
+	}
+}
+
+// Teil 4 (c), (d): Langes Halten und langes Warten geben je genau eine
+// Zeile mit Funktion und Zeiten, ohne SQL und ohne Werte; kurze Zugriffe
+// keine.
+func TestA17SlowWriteTransactionLogged(t *testing.T) {
+	var buf bytes.Buffer
+	st := openA17(t, Options{BusyTimeout: 2 * time.Second, SlowWrite: 200 * time.Millisecond, Log: slog.New(slog.NewJSONHandler(&buf, nil))})
+	ctx := context.Background()
+	buf.Reset()
+	write := func(hold time.Duration) {
+		t.Helper()
+		if err := st.DraftTx(ctx, func(x *DraftTx) error {
+			_, err := x.tx.ExecContext(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES ('a17/slow', 'KANARIE')`)
+			time.Sleep(hold)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line := func(what string) (m struct {
+		Msg    string `json:"msg"`
+		Func   string `json:"func"`
+		WaitMS int64  `json:"wait_ms"`
+		HoldMS int64  `json:"hold_ms"`
+	}) {
+		t.Helper()
+		if n := bytes.Count(buf.Bytes(), []byte("\n")); n != 1 {
+			t.Fatalf("%s: %d lines, want 1: %s", what, n, buf.String())
+		}
+		if s := buf.String(); strings.Contains(s, "INSERT") || strings.Contains(s, "KANARIE") {
+			t.Fatalf("%s: SQL or a value in the log: %s", what, s)
+		}
+		if err := json.Unmarshal(buf.Bytes(), &m); err != nil || m.Msg != "slow write transaction" {
+			t.Fatalf("%s: %s (%v)", what, buf.String(), err)
+		}
+		buf.Reset()
+		return m
+	}
+	write(0)
+	if buf.Len() > 0 {
+		t.Fatalf("a short transaction is logged: %s", buf.String())
+	}
+	write(300 * time.Millisecond)
+	if m := line("hold"); m.HoldMS < 300 || m.WaitMS >= 200 || !strings.HasPrefix(m.Func, "store.TestA17SlowWriteTransactionLogged") {
+		t.Errorf("hold: %+v", m)
+	}
+	time.AfterFunc(300*time.Millisecond, foreignLock(t, st.Path()))
+	write(0)
+	if m := line("wait"); m.WaitMS < 200 || m.HoldMS >= 200 {
+		t.Errorf("wait: %+v", m)
+	}
+	time.AfterFunc(300*time.Millisecond, foreignLock(t, st.Path()))
+	if err := st.SetSentBoxMark(ctx, 1, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if m := line("single statement"); m.WaitMS < 200 || m.Func != "store.(*SQLite).SetSentBoxMark" {
+		t.Errorf("single statement: %+v", m)
 	}
 }

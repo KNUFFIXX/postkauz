@@ -51,6 +51,10 @@ func (r *Runner) Import(ctx context.Context, a store.Account, o ops.ImportOption
 		defer release()
 		locked = l
 	}
+	log := r.Log
+	if log != nil {
+		log = log.With("account", a.Name) // wie im Sync (A17 Teil 4 (a))
+	}
 	content, ignored, err := Discover(o.Path, o.Format, o.Mailbox, store.ImportContent)
 	if err != nil {
 		return out, inputError(err)
@@ -65,7 +69,7 @@ func (r *Runner) Import(ctx context.Context, a store.Account, o ops.ImportOption
 		srcs = append(srcs, excludeSources(labels, content)...)
 	}
 	out.FilesIgnored = ignored
-	eng := &Engine{Store: r.Store, Blobs: r.Blobs, AccountID: a.ID, Log: r.Log, AfterBatch: r.AfterBatch}
+	eng := &Engine{Store: r.Store, Blobs: r.Blobs, AccountID: a.ID, Log: log, AfterBatch: r.AfterBatch}
 	if progress != nil {
 		eng.Progress = func(ev Event) {
 			progress(ops.Progress{Event: "import_" + ev.Kind, Mailbox: ev.Folder, Source: ev.Source, Unit: ev.Unit,
@@ -88,7 +92,7 @@ func (r *Runner) Import(ctx context.Context, a store.Account, o ops.ImportOption
 		if ex == nil {
 			ex = extract.New(extract.Options{})
 		}
-		jr := &jobs.Runner{Store: r.Store, Blobs: r.Blobs, Log: r.Log, TakeOver: locked}
+		jr := &jobs.Runner{Store: r.Store, Blobs: r.Blobs, Log: log, TakeOver: locked}
 		if progress != nil {
 			jr.Progress = func(ev jobs.Event) { progress(ops.Progress{Event: ev.Kind, Done: ev.Done, Total: ev.Total}) }
 		}

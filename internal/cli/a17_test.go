@@ -119,8 +119,18 @@ func TestA17MCPStartsUnderForeignLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"last use of the key not recorded: the database is busy","key":"smoke","error":"busy"`) || strings.Contains(string(b), key) {
+	if !regexp.MustCompile(`"last use of the key not recorded: the database is busy",.*"key":"smoke","error":"busy"`).Match(b) || strings.Contains(string(b), key) {
 		t.Fatalf("log: %s", b)
+	}
+	// Teil 4 (a): pid und Kommando in jeder Zeile, ohne Argumente.
+	for l := range strings.Lines(string(b)) {
+		var m struct {
+			PID int    `json:"pid"`
+			Cmd string `json:"cmd"`
+		}
+		if err := json.Unmarshal([]byte(l), &m); err != nil || m.PID != os.Getpid() || (m.Cmd != "mcp" && m.Cmd != "key create") {
+			t.Errorf("line without pid or cmd: %s", l)
+		}
 	}
 }
 
@@ -173,5 +183,53 @@ func TestA17BusyErrorCode(t *testing.T) {
 	}
 	if line := regexp.MustCompile("Codes: (`[a-z_]+`(?:, `[a-z_]+`)*)\\.").FindString(string(b)); !strings.Contains(line, "`busy`") {
 		t.Fatal("error code busy is not listed in docs/cli.md")
+	}
+}
+
+// Teil 4 (b), (d): Zähler aus einem erfundenen Log.
+func TestA17DoctorCountsBusyLines(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	line := func(ago time.Duration, rest string) string {
+		return fmt.Sprintf(`{"time":%q,"level":"WARN","msg":"x",%s}`+"\n", now.Add(-ago).Format(time.RFC3339Nano), rest)
+	}
+	day := 24 * time.Hour
+	log := line(8*day, `"error":"database is locked (5) (SQLITE_BUSY)"`) + // zu alt
+		line(3*day, `"error":"store: database is locked (5) (SQLITE_BUSY)"`) + // alte Form, 1. Häufung
+		line(3*day-9*time.Minute, `"error_type":"*fmt.wrapError > *sqlite.Error > busy","pid":7,"cmd":"sync"`) + // gleiche Häufung
+		"kaputt SQLITE_BUSY\n" +
+		line(2*day, `"code":"blob_busy"`) + line(2*day, `"code":"database_busy"`) +
+		line(2*day, `"error":"config: busy_timeout"`) + line(2*day, `"message":"busy"`) +
+		line(2*day, `"msg2":"slow write transaction","func":"store.(*SQLite).ApplyBatch","wait_ms":9000,"hold_ms":1`) +
+		line(time.Hour, `"op":"messages.search","code":"busy"`) + // 2. Häufung
+		line(time.Hour-time.Minute, `"error":"busy","key":"smoke"`)
+	p := filepath.Join(t.TempDir(), "postkauz.log")
+	if err := os.WriteFile(p, []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := config.Database{BusyTimeout: 5 * time.Second, BusyTimeoutBackground: 60 * time.Second}
+	want := DoctorBusy{Lines: 4, Clusters: 2, LastStart: "2026-12-20T11:00:00Z", LastEnd: "2026-12-20T11:01:00Z",
+		BusyTimeout: "5s", BusyTimeoutBackground: "60s"}
+	if got := *doctorBusy(p, d, now); got != want {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	var out strings.Builder
+	printDoctorBusy(&out, &want)
+	if out.String() != "db busy:   4 log lines in 2 clusters in the last 7 days, last 2026-12-20T11:00:00Z to 2026-12-20T11:01:00Z; "+
+		"waits: tools 5s, background 60s [database]\n" {
+		t.Errorf("text: %s", out.String())
+	}
+	// Größengrenze: Nur das Ende, das keine 7 Tage zurückreicht.
+	old := busyLogMax
+	t.Cleanup(func() { busyLogMax = old })
+	busyLogMax = 260
+	if got := doctorBusy(p, d, now); !got.Truncated || got.Lines != 2 || got.Clusters != 1 {
+		t.Errorf("cut log: %+v", got)
+	}
+	busyLogMax = int64(len(log)) - 5 // nur die zu alte erste Zeile fehlt
+	if got := doctorBusy(p, d, now); !got.Truncated || got.Lines != 4 {
+		t.Errorf("cut inside the 7 days: %+v", got)
+	}
+	if got := *doctorBusy(p+".missing", d, now); got != (DoctorBusy{BusyTimeout: "5s", BusyTimeoutBackground: "60s"}) {
+		t.Errorf("no log: %+v", got)
 	}
 }

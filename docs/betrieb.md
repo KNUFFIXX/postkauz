@@ -136,7 +136,8 @@ Erwartet etwa:
 - Alle 5 Minuten kommt je Konto eine Zeile; neue Mails in der INBOX lösen sofort eine Zeile aus.
 - Mitlesen, während es läuft: dasselbe Kommando mit `-Wait` am Ende (beenden mit Strg+C; die Aufgabe läuft weiter).
 - Das Log wird bei 10 MB zu `sync-watch.1.log`; es bleiben fünf alte Dateien (`.1` bis `.5`). Es enthält nie ein Passwort.
-- Mehr Einzelheiten (je Ordner, Warnungen) stehen im Programm-Log `C:\PostKauz\data\postkauz.log` (Pfad zeigt `doctor`, Zeile `log:`).
+- Mehr Einzelheiten (je Ordner, Warnungen) stehen im Programm-Log `C:\PostKauz\data\postkauz.log` (Pfad zeigt `doctor`, Zeile `log:`). Dort nennt seit A17 jede Zeile Prozess (`pid`), Kommando (`cmd`) und bei Sync-Zeilen das Konto (`account`).
+- **Datenbank belegt** (`busy`, `database is locked`): Ein anderer Prozess hielt die Schreibsperre länger als die Wartezeit ([cli.md](cli.md) Abschnitt 5, `[database]`). `doctor` zählt solche Zeilen der letzten 7 Tage (Zeile `db busy:`). Wer sie hielt, zeigt die Zeile `slow write transaction` mit großem `hold_ms` samt `pid` und `cmd` zur selben Zeit; fehlt sie, war es ein fremdes Programm (Virenscanner, Datensicherung, ein Datenbank-Betrachter).
 
 Wichtige Zeilen und was sie bedeuten:
 
