@@ -224,7 +224,8 @@ const auditGrace = 5 * time.Second
 //     Schritte, entsteht genau ein Audit-Eintrag (denied, needs_approval
 //     bzw. error mit Grund invalid_input) und der Handler läuft nicht.
 //  2. Sonst der Start-Eintrag (result started). Scheitert er, läuft der
-//     Handler nicht (fail closed).
+//     Handler nicht (fail closed). Ist nur die Schreibsperre belegt, folgt
+//     bei R0 genau ein zweiter Versuch (A17).
 //  3. Handler, danach immer der Abschluss-Eintrag (ok | denied | error) mit
 //     eigenem Zeitstempel, Dauer und ref_id auf den Start-Eintrag, auch
 //     nach Strg+C (Frist auditGrace). Scheitert nur der Abschluss, kommt
@@ -286,7 +287,7 @@ func (x *Executor) Execute(ctx context.Context, req Request) (Result, error) {
 		e.Result, e.Reason = res, reason
 		id, err := x.appendAudit(ctx, e)
 		if err != nil {
-			return 0, fmt.Errorf("ops: audit: %w", err)
+			return 0, AsBusy(fmt.Errorf("ops: audit: %w", err), true)
 		}
 		return id, nil
 	}
@@ -372,8 +373,14 @@ func (x *Executor) Execute(ctx context.Context, req Request) (Result, error) {
 
 	ev.Result = audit.ResultStarted
 	auditID, err := x.appendAudit(ctx, ev)
+	if op.Risk == policy.R0 && store.IsBusy(err) && ctx.Err() == nil {
+		// A17 Teil 3 (a): Lesen übersteht so auch einen Stau von rund 10 s.
+		// Genau ein zweiter Versuch, nur bei R0; ohne Start-Eintrag läuft
+		// der Handler auch hier nicht.
+		auditID, err = x.appendAudit(ctx, ev)
+	}
 	if err != nil {
-		return Result{}, fmt.Errorf("ops: audit: %w", err)
+		return Result{}, AsBusy(fmt.Errorf("ops: audit: %w", err), true)
 	}
 
 	out, herr := x.callHandler(ctx, op, Call{Input: req.Input, DryRun: dec.DryRun, Secret: req.Secret, Progress: req.Progress,
@@ -423,7 +430,7 @@ func (x *Executor) Execute(ctx context.Context, req Request) (Result, error) {
 		if op.OutputOnError {
 			res.Output = out
 		}
-		return res, herr
+		return res, AsBusy(herr, op.Risk == policy.R0)
 	}
 	return Result{Output: out, Decision: dec, AuditID: auditID}, nil
 }

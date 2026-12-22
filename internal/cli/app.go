@@ -158,6 +158,11 @@ func parseLevel(s string) slog.Level {
 // open legt Datenverzeichnis, Log, Datenbank (mit Migration) und
 // Schlüsselbund an und baut den Executor mit SQLite-Audit.
 func (a *app) open(ctx context.Context) (*ops.Executor, error) {
+	x, err := a.openAll(ctx)
+	return x, ops.AsBusy(err, true) // der Handler lief noch nicht (A17 Teil 3)
+}
+
+func (a *app) openAll(ctx context.Context) (*ops.Executor, error) {
 	if a.exec != nil {
 		return a.exec, nil
 	}

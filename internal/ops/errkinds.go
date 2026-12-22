@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/KNUFFIXX/postkauz/internal/store"
 )
 
 // ErrorKinds beschreibt einen Fehler fürs Log ohne seinen Text (T1b): die
@@ -35,6 +37,9 @@ func ErrorKinds(err error) string {
 		parts = append(parts, "reason="+pe.Decision.Reason)
 	case errors.As(err, &de):
 		parts = append(parts, "reason="+de.Reason)
+	}
+	if store.IsBusy(err) {
+		parts = append(parts, "busy") // Schreibsperre der Datenbank belegt (A17)
 	}
 	return strings.Join(parts, " > ")
 }

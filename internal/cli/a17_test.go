@@ -3,15 +3,22 @@ package cli
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/KNUFFIXX/postkauz/internal/config"
+	"github.com/KNUFFIXX/postkauz/internal/oauth"
+	"github.com/KNUFFIXX/postkauz/internal/ops"
+	"github.com/KNUFFIXX/postkauz/internal/provider"
 	"github.com/KNUFFIXX/postkauz/internal/store"
 )
 
@@ -114,5 +121,57 @@ func TestA17MCPStartsUnderForeignLock(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `"last use of the key not recorded: the database is busy","key":"smoke","error":"busy"`) || strings.Contains(string(b), key) {
 		t.Fatalf("log: %s", b)
+	}
+}
+
+// Teil 3 (b): Ein Lese-Kommando bei gehaltener Sperre endet mit busy und
+// Exit 1; Verbindungs- und Anmeldefehler behalten Exit 5 und 6, auch wenn
+// BUSY in derselben Kette steht. docs/cli.md nennt den Code.
+func TestA17BusyErrorCode(t *testing.T) {
+	dataDir, _ := setupEnv(t)
+	a17Config(t)
+	newKey(t, "--name", "smoke", "--role", "reader")
+	release := a17Lock(t, dataDir)
+	code, _, errs := run(t, "key", "list", "--json")
+	st, err := store.OpenWith(filepath.Join(dataDir, "postkauz.db"), store.Options{BusyTimeout: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	busy := st.TouchAPIKey(context.Background(), 1, time.Now())
+	release()
+	var out struct{ Error ErrorInfo }
+	if err := json.Unmarshal([]byte(errs), &out); err != nil || code != ExitError || out.Error.Code != "busy" ||
+		out.Error.Message != "the mail database is busy; nothing was done; try again in 1 to 2 minutes" {
+		t.Fatalf("key list = %d %s", code, errs)
+	}
+	if !store.IsBusy(busy) {
+		t.Fatalf("no BUSY: %v", busy)
+	}
+	for _, tc := range []struct {
+		err  error
+		exit int
+		code string
+	}{
+		{fmt.Errorf("x: %w", busy), ExitError, "busy"},
+		{errors.Join(provider.ErrConnection, busy), ExitConnection, "connection"},
+		{ops.AsBusy(errors.Join(provider.ErrConnection, busy), false), ExitConnection, "connection"},
+		{ops.AsBusy(errors.Join(provider.ErrAuth, busy), false), ExitAuth, "auth"},
+		{ops.AsBusy(errors.Join(oauth.ErrRefresh, busy), false), ExitAuth, "oauth_refresh"},
+	} {
+		exit, info := classify(tc.err)
+		if exit != tc.exit || info.Code != tc.code {
+			t.Errorf("classify(%v) = %d %s, want %d %s", tc.err, exit, info.Code, tc.exit, tc.code)
+		}
+		if tc.code == "busy" && !strings.Contains(info.Message, "check the current state") {
+			t.Errorf("message = %q, want the careful one", info.Message)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "cli.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := regexp.MustCompile("Codes: (`[a-z_]+`(?:, `[a-z_]+`)*)\\.").FindString(string(b)); !strings.Contains(line, "`busy`") {
+		t.Fatal("error code busy is not listed in docs/cli.md")
 	}
 }

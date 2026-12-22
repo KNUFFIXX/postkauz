@@ -170,6 +170,16 @@ func classify(err error) (int, ErrorInfo) {
 		return ExitAuth, ErrorInfo{Code: "auth", Message: err.Error(), Hint: "check user name and password; the server rejected the login (no automatic retry)"}
 	case errors.Is(err, provider.ErrConnection):
 		return ExitConnection, ErrorInfo{Code: "connection", Message: err.Error(), Hint: "check host, port, TLS mode and network"}
+	case store.IsBusy(err):
+		// A17 Teil 3 (b): nach auth, oauth_refresh und connection, damit
+		// Exit 5 und 6 bleiben, wenn beides in der Kette steht.
+		var be *ops.BusyError
+		msg := "the mail database is busy; the operation did not finish; check the current state before you repeat it"
+		if errors.As(err, &be) && be.NothingDone {
+			msg = "the mail database is busy; nothing was done; try again in 1 to 2 minutes"
+		}
+		return ExitError, ErrorInfo{Code: "busy", Message: msg,
+			Hint: "another process holds the write lock of the database; the log (see doctor) names slow write transactions"}
 	case errors.Is(err, ops.ErrSyncRunning):
 		return ExitError, ErrorInfo{Code: "sync_running", Message: err.Error(), Hint: "wait for the other sync or import of this account (e.g. sync --watch) to finish or stop it with Ctrl+C, then try again; a running sync --watch also puts queued drafts into the Drafts folder"}
 	case errors.As(err, &de):
