@@ -1107,6 +1107,8 @@ Regel (seit der Nachbesserung T3):
    make release VERSION=<version>
    ```
 
+   `make release` prüft zuerst, ob die lokale Go-Version der `toolchain`-Zeile in `go.mod` entspricht (`make toolchain-check`). Weicht sie ab oder fehlt die Zeile, bricht es ab, bevor es in `dist/` etwas löscht, und nennt beide Versionen: `toolchain-check: go.mod wants go1.27.5, local Go is go1.27.3`. Nötig ist das, weil Go bei `GOTOOLCHAIN=local` die `toolchain`-Zeile übergeht. `make build`, `make test`, `make check` und `make cross` prüfen nicht; ihre Ergebnisse sind keine Releases.
+
 3. Den Nachbau genauso in einem **zweiten** frischen Klon ohne Tags.
 4. Vergleichen: `dist/SHA256SUMS` beider Klone gleich (die Zeile `VERSION` darf abweichen, sie enthält die Bauzeit), dazu je Programm
 

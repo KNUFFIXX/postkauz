@@ -24,7 +24,7 @@ permissions:
 
 env:
   CGO_ENABLED: "0"
-  GOTOOLCHAIN: local   # ADR-008: Toolchain ausdrücklich installieren, nie still nachladen
+  GOTOOLCHAIN: local   # ADR-008: Toolchain aus go.mod ausdrücklich installieren, nie still nachladen
 
 jobs:
   analyze:
@@ -36,16 +36,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
+        env:
+          GOTOOLCHAIN: auto   # nur hier: sonst übergeht setup-go die toolchain-Zeile (ADR-008 Nachtrag)
         with:
-          go-version: "1.27.x"
+          go-version-file: go.mod
+      - name: toolchain as in go.mod
+        run: make toolchain-check
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: go
           # manual statt autobuild: Der Autobuilder wählt die Go-Version
           # selbst und lädt bei Bedarf eine andere Toolchain nach; das
           # widerspricht GOTOOLCHAIN=local (ADR-008). So baut genau die
-          # Toolchain aus setup-go (1.27.x), mit demselben Befehl wie die
-          # übrigen Jobs. Analysiert wird der Produktcode (go build
+          # Toolchain aus go.mod (setup-go, geprüft mit toolchain-check),
+          # mit demselben Befehl wie die übrigen Jobs. Analysiert wird der Produktcode (go build
           # übersetzt keine _test.go-Dateien).
           build-mode: manual
       - name: go build

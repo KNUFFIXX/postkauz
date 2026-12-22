@@ -13,10 +13,13 @@ export CGO_ENABLED ?= 0
 # go-Zeile in go.mod an). Die Zielversion (Go 1.27.x) muss installiert sein.
 # Go-Patchstand: die toolchain-Zeile in go.mod, seit A18 go1.27.5 (vorher go1.27.3,
 # Entscheid Betreiber 21.10.2026, Roadmap Frage 34).
-# GOTOOLCHAIN=local: fehlt die Toolchain, bricht der Build ab, statt still nachzuladen (ADR-008).
+# GOTOOLCHAIN=local lädt nichts nach, übergeht aber die toolchain-Zeile: Mit einem
+# älteren 1.27.x läuft der Build einfach durch; er bricht nur ab, wenn schon die
+# go-Zeile (1.27) nicht erfüllt ist. Den genauen Patchstand prüft toolchain-check,
+# Pflicht für `make release` und in der CI (A18 Teil 2, ADR-008 Nachtrag).
 export GOTOOLCHAIN ?= local
 
-.PHONY: all build install test race vuln vet fmt fmt-check lint hooks guard pii-check check cross release corpus corpus-load testmail-up testmail-setup testmail-down testauth-up testauth-down integration clean
+.PHONY: all build install test race vuln vet fmt fmt-check lint hooks guard pii-check check cross toolchain-check release corpus corpus-load testmail-up testmail-setup testmail-down testauth-up testauth-down integration clean
 
 all: check build
 
@@ -164,6 +167,15 @@ cross:
 	done
 	@ls -l dist/ | awk 'NR>1 {printf "%-32s %6.1f MB\n", $$NF, $$5/1048576}'
 
+# Toolchain wie in go.mod (A18 Teil 2): vergleicht `go env GOVERSION` mit der
+# toolchain-Zeile; fehlt die Zeile, ist das ebenfalls ein Fehler. Nicht Teil von
+# build, test, check und cross: Dort darf ein anderes 1.27.x arbeiten.
+toolchain-check:
+	@want="$$(awk '$$1 == "toolchain" { sub(/\r$$/, "", $$2); print $$2 }' go.mod)"; have="$$(go env GOVERSION)"; \
+	if [ -z "$$want" ]; then echo "toolchain-check: go.mod has no toolchain line (local Go is $$have)"; exit 1; fi; \
+	if [ "$$have" != "$$want" ]; then echo "toolchain-check: go.mod wants $$want, local Go is $$have"; exit 1; fi; \
+	echo "toolchain-check: ok ($$have)"
+
 # Release (S1.11): dist/ mit den drei Programmen ohne Symboltabelle und
 # Debug-Informationen (-s -w), dem Windows-Skript für den täglichen
 # Audit-Export, seit T2 den Skripten für den Dauerbetrieb (Register-SyncWatch.ps1,
@@ -175,9 +187,11 @@ cross:
 #   make release VERSION=0.2.0-rc1
 # Den Git-Tag setzt der Betreiber erst nach der Abnahme. Andere Dateien
 # in dist/ (Abnahme-Zips) bleiben liegen.
+# Bricht ab, bevor in dist/ etwas gelöscht wird, wenn die lokale Toolchain nicht
+# die aus go.mod ist (toolchain-check).
 RELEASE_LDFLAGS = -s -w -X main.version=$(VERSION)
 SHA256 = $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo "shasum -a 256")
-release:
+release: toolchain-check
 	@case "$(VERSION)" in [0-9]*.[0-9]*.[0-9]*) ;; *) echo "release: give a version, e.g. make release VERSION=0.1.0-rc1 (got $(VERSION))"; exit 1;; esac
 	@mkdir -p dist
 	@rm -f dist/$(BINARY)-linux-* dist/$(BINARY)-windows-* dist/$(BINARY)-darwin-* dist/SHA256SUMS dist/VERSION dist/*.ps1 dist/check-example.sh dist/*.service
