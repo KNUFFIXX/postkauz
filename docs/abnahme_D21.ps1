@@ -294,6 +294,8 @@ $script:RunEnds = New-Object System.Collections.Generic.List[object]
 # K5 (D20): die zweite Pruefung auf fremde Aufgaben in Stop-Tasks schlug an
 # (dann laufen Prozesse der Aufgaben vielleicht noch).
 $script:SecondCheckFailed = $false
+$script:K5Left = $false
+$script:K5Default = 'es ist nichts getauscht, das laufende Programm bleibt; Claude klaert die in der Zeile FAIL (K5) genannten Prozesse und startet dann die Aufgaben (Abschnitt 8, Ausnahme K5)'
 # W1 (D20): 4.1 hat die Aufgaben wieder eingeschaltet (erst dann 3.1i).
 $script:Started41 = $false
 # W1 (D20): 3.1i liest je Konto hoechstens so viele Entwuerfe.
@@ -930,18 +932,21 @@ function Get-OwnWatch {
     return $list
 }
 
-# K5 (D20): laeuft von der Aufgabe $Tn vielleicht noch ein Prozess (Zustand
-# Running, ein postkauz sync/--http/audit aus dem Ordner von -Exe oder ein
-# Hilfsskript der Aufgaben)? Im Zweifel ja.
-function Test-TaskBusy {
-    param([string] $Tn)
-    try { if ([string] (Get-ScheduledTask -TaskName $Tn -ErrorAction Stop).State -eq 'Running') { return $true } } catch { }
+# K5 (D20): laeuft noch ein Prozess aus der Zeit vor dem Anhalten (ein
+# postkauz sync/--http/audit aus dem Ordner von -Exe oder ein Hilfsskript
+# der Aufgaben)? Im Zweifel ja. Gilt fuer alle Aufgaben zusammen; nur vor
+# dem Start der ersten Aufgabe aufrufen, danach zaehlen deren Prozesse mit.
+# Liefert je Prozess Art und PID (ohne Pfad und Namen); leer = keiner.
+function Get-LeftoverList {
+    $out = @()
     try {
-        $svc = @(Get-PkProcesses | Where-Object { (Test-OwnPk $_) -and ([string] $_.CommandLine) -match '(?i)\s(sync|audit)(\s|$)|--http' })
-        if ($svc.Count -gt 0) { return $true }
-        if (@(Get-HelperProcesses (Get-TaskScripts)).Count -gt 0) { return $true }
-    } catch { return $true }
-    return $false
+        foreach ($p in @(Get-PkProcesses | Where-Object { Test-OwnPk $_ })) {
+            $m = [regex]::Match([string] $p.CommandLine, '(?i)\s(sync|audit)(?=\s|$)|--http')
+            if ($m.Success) { $out += ($m.Value.Trim() + ' PID ' + $p.ProcessId) }
+        }
+        foreach ($p in @(Get-HelperProcesses (Get-TaskScripts))) { $out += ('Hilfsskript PID ' + $p.ProcessId) }
+    } catch { $out += 'Prozessliste nicht lesbar' }
+    return , $out
 }
 
 # Aufgaben aus -Tasks wieder einschalten und (ausser audit export) starten
@@ -954,26 +959,44 @@ function Start-Tasks {
     $all = $true
     $todo = @()
     $busyN = 0
+    # K5 (D20): schlug die zweite Pruefung auf fremde Aufgaben an, hat das
+    # Skript keine Prozesse beendet. Einmal vor der Schleife bis zu 60 s auf
+    # ihr Ende warten, sonst liefe eine Aufgabe doppelt.
+    $busy = $false
+    $left = @()
+    $script:K5Left = $false
+    if ($script:SecondCheckFailed) {
+        $until = (Get-Date).AddSeconds(60)
+        $left = Get-LeftoverList
+        while ($left.Count -gt 0 -and (Get-Date) -lt $until) {
+            Start-Sleep -Seconds 3
+            $left = Get-LeftoverList
+        }
+        $busy = ($left.Count -gt 0)
+    }
     foreach ($tn in $Tasks) {
         if ($null -eq (Get-ScheduledTask -TaskName $tn -ErrorAction SilentlyContinue)) { continue }
         if ($script:WasEnabled.ContainsKey($tn) -and -not $script:WasEnabled[$tn]) { continue }
-        # K5 (D20): nach dem Anschlagen der zweiten Pruefung auf fremde
-        # Aufgaben nur aktivieren, wenn von der Aufgabe noch ein Prozess
-        # laeuft (sonst liefe sie doppelt).
-        $busy = ($script:SecondCheckFailed -and -not (Test-AuditTask $tn) -and (Test-TaskBusy $tn))
         $err = ''
         try {
             Enable-ScheduledTask -TaskName $tn -ErrorAction Stop | Out-Null
             if (-not $busy -and -not (Test-AuditTask $tn)) { Start-ScheduledTask -TaskName $tn -ErrorAction Stop }
         } catch { $err = Hide-TaskNames $_.Exception.Message }
-        if ($busy -and -not $err) {
-            Add-Info $Nr ((Get-TaskLabel $tn) + ' (Nummer in -Tasks) nur aktiviert, nicht gestartet: ein Prozess von ihr laeuft noch (K5: die zweite Pruefung auf fremde Aufgaben schlug an, bevor das Skript Prozesse beendete)')
+        if ($busy -and -not $err -and -not (Test-AuditTask $tn)) {
+            Add-Info $Nr ((Get-TaskLabel $tn) + ' (Nummer in -Tasks) nur aktiviert, nicht gestartet: nach 60 s laeuft noch ein Prozess (K5, naechste Zeile; abnahme_D21.md Abschnitt 8)')
             $busyN++
             continue
         }
         $todo += New-Object PSObject -Property @{ Name = $tn; Err = $err }
     }
-    if ($todo.Count -eq 0 -and $busyN -gt 0) { return $true }
+    # Nur aktiviert heisst: Der Dauerbetrieb steht. Nie still, der Aufrufer
+    # schreibt dann AUFGABEN AUS mit dem Default $K5Default.
+    if ($busyN -gt 0) {
+        $all = $false
+        $script:K5Left = $true
+        Add-Check $Nr 'alle Aufgaben wieder gestartet (K5)' $false ('nur aktiviert, nicht gestartet: ' + $busyN + '; es laufen noch: ' + ($left -join ', '))
+        if ($todo.Count -eq 0) { return $false }
+    }
     if ($todo.Count -eq 0) {
         Add-Info $Nr 'keine Aufgabe wieder eingeschaltet; von Hand starten (betrieb.md 1.3)'
         return $true
@@ -3736,7 +3759,7 @@ try {
         $okNew = $false
         try { $okNew = Start-Tasks 'E.1' $ExpectVersion } catch { Add-Check 'E.1' ('Aufgaben wieder einschalten: ' + $_.Exception.Message) $false }
         $script:Restarted = $true
-        if (-not $okNew) { Write-TasksOff 'Rueckweg vor dem Tausch abgebrochen, und die Aufgaben liessen sich mit dem neuen Programm nicht sauber wieder einschalten (E.1)' }
+        if (-not $okNew) { Write-TasksOff 'Rueckweg vor dem Tausch abgebrochen, und die Aufgaben liessen sich mit dem neuen Programm nicht sauber wieder einschalten (E.1)' -Default $(if ($script:K5Left) { $script:K5Default } else { '' }) }
     }
     if ($Rueckweg -and ($script:NFail -gt 0 -or -not $script:Restarted)) { $script:KeepTasksOff = $true }
     if ($script:WasEnabled.Count -gt 0 -and -not $script:Restarted) {
@@ -3779,7 +3802,7 @@ try {
         } else {
             $okOld = $false
             try { $okOld = Start-Tasks 'E.1' $OldVersion } catch { Add-Check 'E.1' ('Aufgaben wieder einschalten: ' + $_.Exception.Message) $false }
-            if (-not $okOld) { Write-TasksOff 'nach einem FAIL liessen sich die Aufgaben nicht sauber wieder einschalten (E.1)' }
+            if (-not $okOld) { Write-TasksOff 'nach einem FAIL liessen sich die Aufgaben nicht sauber wieder einschalten (E.1)' -Default $(if ($script:K5Left) { $script:K5Default } else { '' }) }
         }
     }
     if ($umst -and $script:Complete) {

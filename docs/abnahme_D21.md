@@ -4,7 +4,7 @@ Stand: 07.12.2026 (Auftrag [A15](../auftraege/A15_alltag8.md), Teil 3). Skript: 
 
 **SHA256 (postkauz-windows-amd64.exe):** `<SHA256 aus CHANGELOG, Abschnitt 0.3.0-rc13>` (Platzhalter; der Wert steht nach dem Build im CHANGELOG und in `SHA256SUMS` neben dem Programm, für `-ExpectSha256`). Claude nimmt den Wert aus dem CHANGELOG, nie aus dem Gedächtnis.
 
-> **Hinweis:** Das Skript ist auf dem Entwicklungsrechner (Container) **nicht** mit PowerShell gelaufen (kein `pwsh`, kein Zugang zu einer Quelle dafür). Geprüft sind dort nur mit einem Prüfskript: reines ASCII, UTF-8 mit BOM, CRLF in jeder Zeile, ausgeglichene Klammern außerhalb von Zeichenketten und Kommentaren, jede aufgerufene Funktion ist definiert oder ein Cmdlet, keine Syntax nur für PowerShell 7 (`??`, `?.`, `&&`, `||`, `-Parallel`). Die **Parser-Probe** (Abschnitt 2, Schritt 2) und der **Lesetest** (Abschnitt 2, Schritt 6) auf dem Büro-PC sind deshalb **feste Schritte vor dem Tausch**.
+> **Hinweis:** Das Skript ist auf dem Entwicklungsrechner (Container) **nicht** mit PowerShell gelaufen (kein `pwsh`, kein Zugang zu einer Quelle dafür). Geprüft sind dort nur mit einem Prüfskript: reines ASCII, UTF-8 mit BOM, CRLF in jeder Zeile, ausgeglichene Klammern außerhalb von Zeichenketten und Kommentaren, jede aufgerufene Funktion ist definiert oder ein Cmdlet, keine Syntax nur für PowerShell 7 (`??`, `?.`, `&&`, `||`, `-Parallel`). Die **Parser-Probe** (Abschnitt 2, Schritt 2) und der **Lesetest** (Abschnitt 2, Schritt 7) auf dem Büro-PC sind deshalb **feste Schritte vor dem Tausch**.
 
 **Zielumgebung:** Windows PowerShell 5.1 auf dem Büro-PC (wie D20). Claude startet die Aufrufe aus powershell-mcp: Das Werkzeug liefert Ausgaben erst am Ende eines Aufrufs, hat eine Zeitgrenze und läuft erhöht. Deshalb laufen Teil A, Teil B und der Rückweg **im Hintergrund** (Abschnitte 3, 5, 6), und Claude liest die Protokolldatei mit. Nur Parser-Probe und Lesetest laufen kurz im Vordergrund. Die Handgriffe in Teil B macht der Mensch oder, im Webmail, ein Agent im Browser. **In D21 wird nichts gesendet**, auch nicht vom Menschen.
 
@@ -87,8 +87,9 @@ Get-Content '<Ordner des Programms>\D21_windows.txt' -Wait
 
 Fenster oder Werkzeug beendet, PC neu gestartet, Skript ohne Schlusszeile: erst `postkauz.exe version` ansehen.
 
-- **Teil A, meldet es rc12:** nichts getauscht. D21 ändert die Konfiguration nicht, es ist nichts zurückzunehmen. Die Aufgaben von Hand einschalten (Aufgabenplanung → Aufgabe → Rechtsklick → „Aktivieren“, dann „Ausführen“; für „audit export“ nur „Aktivieren“). Läuft von einer Aufgabe noch ein Prozess (Spalte „Status“: „Wird ausgeführt“), nur „Aktivieren“ (K5).
-- **Teil A, meldet es rc13 oder fehlt `postkauz.exe`:** den Rückweg nach Abschnitt 6 laufen lassen (er prüft offene Aktionen mit rc13 und legt `postkauz-rc12.exe` zurück). Soll rc13 bleiben (Teil 3 war schon durch), stattdessen die Aufgaben von Hand einschalten; Default: Rückweg, der Betreiber entscheidet.
+- **Teil A, meldet es rc12:** nichts getauscht. D21 ändert die Konfiguration nicht, es ist nichts zurückzunehmen. Die Aufgaben von Hand einschalten (Aufgabenplanung → Aufgabe → Rechtsklick → „Aktivieren“, dann „Ausführen“; für „audit export“ nur „Aktivieren“). **Vor „Ausführen“** die Prozessliste ansehen (betrieb.md 1.4; auch `powershell.exe` mit einem Hilfsskript der Aufgaben), nicht die Spalte „Status“: Ein `sync --watch` ohne Elternprozess läuft auch bei „Deaktiviert“ weiter. Läuft noch einer, nur „Aktivieren“ und weiter nach Abschnitt 8, Ausnahme K5; eine nur aktivierte Aufgabe läuft noch nicht.
+- **Teil A, steht im Protokoll die Schlusszeile von 4.1 „je Konto laeuft ein sync --watch …“ auf OK und keine Zeile 4.1 auf FAIL:** kein Rückweg; der Dauerbetrieb läuft mit rc13, es fehlt nur 3.1i.
+- **Teil A, meldet es rc13 (ohne diese Schlusszeile) oder fehlt `postkauz.exe`:** den Rückweg nach Abschnitt 6 laufen lassen (er prüft offene Aktionen mit rc13 und legt `postkauz-rc12.exe` zurück). Soll rc13 bleiben (Teil 3 war schon durch), stattdessen die Aufgaben von Hand einschalten; Default: Rückweg, der Betreiber entscheidet.
 - **Teil B:** Teil B hält keine Aufgabe an. Liegt neben `config.toml` noch eine Datei `config.d21-B1-….toml`, löschen (die echte `config.toml` bleibt). Liegt im Ordner der Protokolldatei noch `D21_B2_erledigt.txt`, löschen. Hatte B.2 den Stern schon gesetzt, im Webmail an der Mail den Stern entfernen. Den Probe-Entwurf T nennt `postkauz.exe draft list` (Betreff „D21 Probe B.3 …“ nur am Bildschirm); aufräumen nach Abschnitt 7.
 - **Rückweg:** wie Teil A: meldet es rc12, Aufgaben von Hand ein; meldet es rc13, den Rückweg erneut starten; fehlt `postkauz.exe`, `postkauz-rc12.exe` nach `postkauz.exe` kopieren, `postkauz.exe doctor --data-dir <Datenordner> --config <Datenordner>\config.toml`, dann Aufgaben ein.
 
@@ -109,7 +110,7 @@ Fenster oder Werkzeug beendet, PC neu gestartet, Skript ohne Schlusszeile: erst 
 | 3.3c, 3.4c, 3.5–3.7 | wie D20 |
 | E.2 | Teil 3 nicht vollständig: FAIL |
 | E.0d, E.0, E.0c | wie D20 (rc12 zurück nach einem FAIL) |
-| 4.1 bzw. E.1 | Aufgaben wieder an; **K5:** schlug in 1.1 die zweite Prüfung auf fremde Aufgaben an, startet E.1 eine Aufgabe nur, wenn kein Prozess von ihr mehr läuft, sonst INFO „nur aktiviert, nicht gestartet“ |
+| 4.1 bzw. E.1 | Aufgaben wieder an; **K5:** schlug in 1.1 die zweite Prüfung auf fremde Aufgaben an, wartet E.1 einmal bis zu 60 s auf das Ende der alten Prozesse und startet dann alle Aufgaben; läuft danach noch einer, INFO „nur aktiviert, nicht gestartet“, FAIL (nennt Art und PID der Prozesse) und `AUFGABEN AUS`; weiter nach Abschnitt 8, Ausnahme K5 |
 | 3.1i | **nach 4.1** (W1): INFO Altfälle B1 im Bestand je Konto (höchstens 100 Entwürfe `sent_by_human`); WARN, wenn ein Konto nicht lesbar ist oder die Zählung abbricht; **nie FAIL**. Ohne erfolgreiches 4.1: SKIP „Aufgaben nicht wieder an“ |
 | 3.1j | **neu (K2):** INFO „mit `sent_detected_by`: <n> von <m>“; WARN, wenn kein gelesener Entwurf es nennt |
 | Schluss | vorletzte Zeile `Stand: <Programm> meldet 0.3.0-rc13; postkauz-rc12.exe: 0.3.0-rc12`, letzte Zeile `D21: <n> OK, 0 FAIL, …` |
@@ -232,7 +233,7 @@ Nach [betrieb.md](betrieb.md) 1.7g (kein Schema-Upgrade, keine neue Herkunft ein
 
 - **Vor dem Tausch** (Teil 0, Teil 1, auch 1.0 wegen einer laufenden Sicherung, 0.6d/1.1 wegen einer laufenden Aufgabe außerhalb von `-Tasks`, 0.15 wegen `time_zone`): nichts geändert; Claude meldet die Zeile. Bei 0.6d/1.1: Default: die Aufgabe in `-Tasks` aufnehmen (wenn sie zum Dauerbetrieb gehört), einverstanden?
 - **Nach dem Tausch:** wie D20 (E.0d, E.0, E.0c; rc12 zurück).
-- **Aufgaben bleiben aus** (Zeile `AUFGABEN AUS: …`): **Default:** nicht von Hand einschalten. Claude meldet den Stand; der Betreiber entscheidet, ob rc13 bleibt (dann die Aufgaben einschalten) oder der Rückweg nach Abschnitt 6 läuft.
+- **Aufgaben bleiben aus** (Zeile `AUFGABEN AUS: …`): **Default:** nicht von Hand einschalten. Claude meldet den Stand; der Betreiber entscheidet, ob rc13 bleibt (dann die Aufgaben einschalten) oder der Rückweg nach Abschnitt 6 läuft. **Ausnahme K5** (FAIL „alle Aufgaben wieder gestartet (K5)“): Es ist nichts getauscht, das laufende Programm bleibt. Claude sieht die genannten PIDs an (`Get-CimInstance Win32_Process`, `ParentProcessId` und Befehlszeile). Gehört der Prozess zu einer Aufgabe aus `-Tasks` (oft ein `sync --watch` ohne Elternprozess, betrieb.md 1.6), beendet Claude ihn mit `Stop-Process -Id <PID>` und startet die Aufgaben („Ausführen“; „audit export“ bleibt nur aktiviert). Gehört er zu einer Aufgabe außerhalb von `-Tasks`, beendet Claude ihn nicht: erst diese Aufgabe klären (S3), dann die eigenen Aufgaben starten. Reihenfolge: das Hilfsskript zuerst, dann `postkauz` (sonst startet das Hilfsskript ihn neu), danach die Prozessliste noch einmal ansehen. Nicht zuzuordnen: nicht beenden, melden. Zuletzt je Konto ein laufendes `sync --watch` nachsehen. War es ein Rückweg, hat er nicht stattgefunden: danach neu starten.
 - **3.1i/3.1j** sind nie FAIL (W1): nach 4.1 greift kein Rückweg mehr; Claude nennt WARN im Bericht.
 - **Teil B:** FAIL in B.1c/B.1d ohne Bedienfehler: Programmfehler an A15 Teil 1. FAIL B.2g (zwei Treffer): A15 Teil 2 greift nicht; Claude prüft `doctor --json` (`duplicate_groups`) und `draft show <StarSentDraft> --json`. FAIL B.3f mit Kopie im Papierkorb: `copy_trashed` greift nicht; Claude prüft `draft show <T> --json` und das Audit `drafts.copy_gone_detected`. Ein FAIL in B.2c oder B.3d ist meist ein Bedienfehler (die Zeile sagt es); wiederholen mit `-Steps B.x`.
 
@@ -243,7 +244,7 @@ Nach [betrieb.md](betrieb.md) 1.7g (kein Schema-Upgrade, keine neue Herkunft ein
 - **K2** (`sent_detected_by` nur gezählt): 3.1j WARN, wenn kein gelesener Entwurf `sent_by_human` es nennt.
 - **K3** (FAIL, wenn die Suche den Betreff nicht findet): SKIP „Betreff über die Suche nicht auffindbar“; Claude prüft Kandidaten vorher mit derselben Suche (Abschnitt 5).
 - **K4** (`Start-Process` ohne Anführungszeichen): in jedem `Start-Process` dieser Anleitung stehen Pfadwerte als `'"…"'`.
-- **K5** (E.1 startete Aufgaben, während ein `sync` noch laufen konnte): schlug in `Stop-Tasks` die zweite Prüfung auf fremde Aufgaben an, startet `Start-Tasks` eine Aufgabe nur, wenn kein Prozess von ihr mehr läuft (`Test-TaskBusy`: Zustand `Running`, ein `postkauz` sync/`--http`/audit aus dem Ordner von `-Exe` oder ein Hilfsskript); sonst nur „Aktivieren“ (INFO).
+- **K5** (E.1 startete Aufgaben, während ein `sync` noch laufen konnte): schlug in `Stop-Tasks` die zweite Prüfung auf fremde Aufgaben an, wartet `Start-Tasks` einmal vor dem ersten Start bis zu 60 s auf das Ende der alten Prozesse (`Get-LeftoverList`: ein `postkauz` sync/`--http`/audit aus dem Ordner von `-Exe` oder ein Hilfsskript) und startet dann alle Aufgaben; läuft danach noch einer, nur „Aktivieren“ mit FAIL und `AUFGABEN AUS`, nie still.
 - **K6** (Pfade mit Leerzeichen nur teilweise maskiert): der Pfad von `pdftotext` aus `doctor --json` und sein Ordner werden mit `Register-Path` zu `<pdftotext>`/`<Ordner von pdftotext>`; bleibt nach dem Maskieren ein Rest eines Pfads mit Leerzeichen (`<Pfad>` gefolgt von Wörtern und einem Backslash), wird die Zeile weggelassen wie im `catch`.
 - **K7** (andere Sitzungen machten 3.2/3.4 FAIL): Vorbereitung Abschnitt 2 Schritt 5; nach der Marke angelegte und geschlossene Entwürfe sind INFO (3.2b/3.4b).
 - **K8** (Öffnen einer Probe kann einen Entwurf neu speichern): Abschnitt 5, nicht öffnen bis B.9.
@@ -260,7 +261,7 @@ Nach [betrieb.md](betrieb.md) 1.7g (kein Schema-Upgrade, keine neue Herkunft ein
 
 **Wann:** nach bestandenem Teil A und B.1 und **nur nach Freigabe des Betreibers**. Claude führt die Schritte aus (`<Datenordner>`, `<Ordner des Programms>` wie oben).
 
-1. **Aufgaben anhalten** ([betrieb.md](betrieb.md) 1.6): jede Aufgabe aus `-Tasks` in der Aufgabenplanung beenden und deaktivieren (oder `Stop-ScheduledTask` und `Disable-ScheduledTask` je Aufgabe).
+1. **Aufgaben anhalten** ([betrieb.md](betrieb.md) 1.6): jede Aufgabe aus `-Tasks` in der Aufgabenplanung beenden und deaktivieren (oder `Stop-ScheduledTask` und `Disable-ScheduledTask` je Aufgabe). Danach **Vergleichswert:** `postkauz.exe audit verify --data-dir <Datenordner> --config <Datenordner>\config.toml`, Zeile `ok:` und `chain head` notieren. Steht dort schon jetzt `mismatch:`, die Zeitzone nicht einschalten, Aufgaben wieder starten und melden.
 2. **Konfiguration sichern:**
 
    ```powershell
@@ -275,8 +276,9 @@ Nach [betrieb.md](betrieb.md) 1.7g (kein Schema-Upgrade, keine neue Herkunft ein
    ```
 
 4. **Prüfen:** `postkauz.exe doctor --data-dir <Datenordner> --config <Datenordner>\config.toml` startet, zeigt die Zeile `output time zone: Europe/Berlin` und **keine neue Warnung**. Startet es nicht (`config: … output.time_zone …`), die Sicherung aus Schritt 2 zurückkopieren und Claude meldet die Meldung.
+   Danach noch einmal `postkauz.exe audit verify --data-dir <Datenordner> --config <Datenordner>\config.toml`: Zeile `ok:` und `chain head` wie in Schritt 1 (die Zone darf den Audit-Export nicht ändern; `not exported yet` darf abweichen). Sonst zurück wie unter „Rückgängig“.
 5. **Alle Aufgaben aus `-Tasks` wieder starten** (aktivieren und ausführen, auch `mcp --http`; für „audit export“ nur aktivieren).
 6. **Claude-App neu starten** (sie startet den stdio-MCP-Server; ohne Neustart läuft er mit der alten Einstellung).
 7. **Probe:** `postkauz.exe draft show <ID> --json --data-dir <Datenordner> --config <Datenordner>\config.toml` → `created_at` mit `+01:00` (Winter) bzw. `+02:00` (Sommer).
 
-**Rückgängig:** den Abschnitt `[output]` aus `config.toml` entfernen (oder `config.vor-zeitzone.toml` zurückkopieren), dieselben Neustarts (Schritte 1, 4 bis 6). **Vor einem Rückweg nach [betrieb.md](betrieb.md) 1.7g Pflicht** (rc12 startet mit dem Schlüssel nicht).
+**Rückgängig:** den Abschnitt `[output]` aus `config.toml` entfernen (oder `config.vor-zeitzone.toml` zurückkopieren), dieselben Neustarts (Schritte 1, 4 bis 6; Schritt 4 ohne die Zeile zur Zeitzone). **Vor einem Rückweg nach [betrieb.md](betrieb.md) 1.7g Pflicht** (rc12 startet mit dem Schlüssel nicht).
