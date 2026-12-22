@@ -1101,7 +1101,7 @@ Regel (seit der Nachbesserung T3):
    ```
 
    Erwartet: `git status --short` gibt nichts aus.
-2. Bauen mit der Toolchain aus `go.mod` (go1.27.3):
+2. Bauen mit der Toolchain aus `go.mod` (go1.27.5):
 
    ```bash
    make release VERSION=<version>

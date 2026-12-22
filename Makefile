@@ -11,8 +11,8 @@ COMPOSE := docker compose -f deploy/testmail/docker-compose.yml
 export CGO_ENABLED ?= 0
 # ADR-008: nie still eine andere Toolchain nachladen (sonst hebt `go get` die
 # go-Zeile in go.mod an). Die Zielversion (Go 1.27.x) muss installiert sein.
-# Go-Patchstand (Entscheid Betreiber 21.10.2026, Roadmap Frage 34): Builds mit go1.27.3
-# (toolchain-Zeile in go.mod); govulncheck meldete mit 1.27.0 neun stdlib-Schwachstellen.
+# Go-Patchstand: die toolchain-Zeile in go.mod, seit A18 go1.27.5 (vorher go1.27.3,
+# Entscheid Betreiber 21.10.2026, Roadmap Frage 34).
 # GOTOOLCHAIN=local: fehlt die Toolchain, bricht der Build ab, statt still nachzuladen (ADR-008).
 export GOTOOLCHAIN ?= local
 
@@ -75,7 +75,7 @@ fmt-check:
 # https://github.com/golangci/golangci-lint` und `go list -m
 # github.com/golangci/golangci-lint/v2@latest`, nicht geraten). Go 1.27
 # wird seit v2.13.0 unterstützt (CHANGELOG des Moduls). `go run` baut das
-# Werkzeug mit der lokalen Toolchain (go1.27.3), wie bei govulncheck; ein
+# Werkzeug mit der lokalen Toolchain (go1.27.5), wie bei govulncheck; ein
 # Binär-Release, das mit älterem Go gebaut ist, verweigert Code mit
 # `go 1.27` in go.mod. Braucht Netz (Modul-Proxy), deshalb eigenes Ziel und
 # eigener CI-Job im Berichtsmodus, nicht Teil von `make check`. Befunde des
