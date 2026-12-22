@@ -4,11 +4,31 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); Versionier
 
 ## [Unreleased]
 
+### 0.3.0-rc14 (in Arbeit) – Auftrag A17 „Schreibsperre: Datenbank beschäftigt, ohne dass der Alltag steht“
+
+Auftrag A17 (22.12.2026, Zweig `claude/a17-schreibsperre`, Basis `main` `abca89d`, danach `e48b03c` eingemischt). Kein Schema-Upgrade (Schema 22), keine Migration, keine neue Abhängigkeit. Keine neue Ausnahme zu ADR-009/E2/E3, keine neue Herkunft einer Aktion. Neuer Konfigurationsabschnitt `[database]`. Entschiedene Fragen 106 bis 109 (Einspruch bis zum Merge). Alle Teile gebaut. Haltepunkt: Gegenprüfung, danach Abnahme D22 nach Entscheid des Betreibers ([abnahme_D22.md](docs/abnahme_D22.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7h. Prüfläufe und Prüfsummen des Builds stehen im PR.
+
+#### Added
+
+- **`[database] busy_timeout` und `busy_timeout_background`** (Teil 1): Werkzeuge warten 5 s auf die Schreibsperre, Hintergrundläufe (`sync`, `import`, `audit export`, `backup create`) bis zu 60 s. Abbruch wirkt auch während des Wartens. **0.3.0-rc13 startet mit dem Abschnitt nicht.**
+- **Fehlercode `busy`** (Teil 3) in CLI (`--json`, Exit 1) und MCP statt `internal_error`; die Meldung sagt, ob nichts geschah oder ob das Ergebnis geprüft werden muss. Lesende Operationen versucht PostKauz einmal erneut.
+- **Wer hält die Datenbank** (Teil 4): Log-Zeilen mit `pid`, `cmd` und in Lauf und Takt `account`; `doctor` nennt `database_busy` (Zeile `db busy:`) und beide Wartezeiten; Log-Zeile `slow write transaction` mit Funktion, `wait_ms` und `hold_ms` ab 2 s.
+- **Abnahme D22** ([abnahme_D22.ps1](docs/abnahme_D22.ps1), [abnahme_D22.md](docs/abnahme_D22.md); Teil 6), mit den Funden aus D21: Administratorrechte vor dem ersten ändernden Schritt, Pfade mit Leerzeichen ganz maskiert, Vergleich mit dem Zeitpunkt des Tauschs, keine still übergangene Aufgabe.
+
+#### Changed
+
+- **Leerlauf ohne Schreibsperre** (Teil 2): Takt und Läufe ohne Änderung sehen erst lesend nach und nehmen die Schreibsperre nur, wenn es etwas zu schreiben gibt. `last_used_at` eines API-Schlüssels wird höchstens einmal je Minute geschrieben und hält eine Anmeldung nicht mehr auf.
+- `last_error` eines Kontos speichert Zeiten immer in UTC, unabhängig von `[output] time_zone` (Teil 5 (c)).
+
+#### Fixed
+
+- **Fehler trotz gespeichertem Entwurf** (Teil 5 (a)): Scheitert nach dem Speichern nur eine Prüfung oder das Lesen für die Antwort, melden `drafts.create`/`drafts.update` Erfolg mit `draft_id`; der Fehler steht im Log.
+
 ### Nach 0.3.0-rc13
 
 - Bibliotheken wegen bekannter Lücken angehoben (Fund des CI-Jobs `vuln` am 22.12.2026): `golang.org/x/net` v0.62.0 → v0.64.0, `go-jose/v4` v4.1.4 → v4.1.6; `x/sys`, `x/term`, `x/text` und `x/sync` steigen mit. Kein neuer Build; rc13 hat noch die alten Versionen.
 
-### 0.3.0-rc13 (in Arbeit) – Auftrag A15 „Alltag 8: Zeiten mit Ortsbezug, Doppelzeile bei eigenen gesendeten Mails, Restfunde aus A14“
+### 0.3.0-rc13 (Build) – Auftrag A15 „Alltag 8: Zeiten mit Ortsbezug, Doppelzeile bei eigenen gesendeten Mails, Restfunde aus A14“
 
 Auftrag A15 (07.12.2026, Zweig `claude/elegant-bell-ctewpd`, Basis `main` `144f1f5`). Kein Schema-Upgrade (Schema 22), keine Migration. Keine neue Ausnahme zu ADR-009/E2/E3, keine neue Herkunft einer Aktion. Neuer Konfigurationsschlüssel `[output] time_zone`. Entschiedene Fragen 104 und 105, Nachträge vom 07.12.2026 zu 102 und 103 (Einspruch bis zum Merge). Alle Teile gebaut. Haltepunkt: Gegenprüfung, danach Abnahme D21 nach Entscheid des Betreibers ([abnahme_D21.md](docs/abnahme_D21.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7g. Prüfläufe: `make check` vor jedem Commit grün (41 Pakete, 1299 Tests bestanden, 25 übersprungen; guard, pii-check), `make cross` grün (Windows-Datei 32,2 MB ohne `-s -w`), `make race` grün (41 Pakete); `make integration` nicht gelaufen (Docker Hub lehnte das Laden der Testserver zweimal mit `429 Too Many Requests` ab). Das Abnahmeskript D21 ist in der Bau-Sitzung nicht mit PowerShell gelaufen. Zeitzonendaten (`time/tzdata`): Windows-Datei im Release-Bau (`-s -w`) 23 397 376 Byte ohne, 23 808 512 Byte mit (+411 136 Byte). Build **0.3.0-rc13** an `33b8cfc` (zwei frische Klone ohne Tags, alle Programme bytegleich, nur die Bauzeit in `VERSION` weicht ab; Windows `f09a44bf72d3d806cd315fde696bc384d1b2c833bf62ce6f89fd877e11e6435b` (23 808 512 Byte), Linux `d3e95e6f1a06afcf9428b8f923cf358e844546126ca0a6f3d782aa674e8ba2be`, darwin `2e8202aff5ccf13c930be7525815fe798640c290355ca24c6ae623e46a92f27b`; Modulversion `v0.0.0-20261222092853-33b8cfca4097`, go1.27.3). Der Build stammt aus `33b8cfc`, nicht aus dem letzten Commit; danach nur dieser Vermerk. **Nachbesserung 1 (22.12.2026)** nach der Gegenprüfung am Stand `39a9ebd` (Code FAIL: Zone im Audit-Export; Skript D21 PASS mit Auflage K5): Der Build vom 07.12.2026 an `3bbc275` (Windows `a2cf9333…0b37`) ist **ersetzt** und darf nicht mit `[output] time_zone` laufen. `make check` grün; `make integration` gegen Dovecot, Stalwart und GreenMail grün, der Authelia-Test lief nicht (Server nicht eingerichtet).
 

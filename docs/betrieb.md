@@ -326,6 +326,26 @@ Einschalten (nach der Abnahme D21, [abnahme_D21.md](abnahme_D21.md) Abschnitt �
 3. **Doppelzeile bei eigenen gesendeten Mails** (A15 Teil 2): Unter rc12 bekommt eine aus einem PostKauz-Entwurf gesendete Mail nach „Stern weg und neu“ zwischen zwei Läufen wieder eine zweite Zeile (Suche doppelt, `duplicate_groups` steigt; nichts geht verloren). Zeilen, die rc13 schon richtig verknüpft hat, bleiben.
 4. **Aktionen:** A15 legt keine neue Herkunft an; rc12 führt alle offenen Aktionen aus, die rc13 angelegt hat.
 
+### 1.7h Wartezeiten der Datenbank und Rückweg von 0.3.0-rc14 auf 0.3.0-rc13 (A17)
+
+**Wartezeiten** (seit 0.3.0-rc14, A17 Teil 1): Es schreibt immer nur ein Prozess in die Datenbank, die anderen warten. Wie lange, hängt von der Rolle ab: Hintergrundläufe (`sync` einmalig, `--watch` und `--all`, `import`, `audit export`, `backup create`) warten bis zu 60 s, alles andere (auch `mcp` und `doctor`) 5 s. Die Werte passen für den Alltag; ändern nur mit Grund:
+
+```toml
+[database]
+busy_timeout = "5s"              # Werkzeuge: 1s bis 5s
+busy_timeout_background = "60s"  # Hintergrund: 1s bis 90s, nie kürzer als busy_timeout
+```
+
+Werte außerhalb der Grenzen halten jedes Kommando beim Start auf (`config: database.busy_timeout …`). Nach einer Änderung Aufgaben und Claude-App neu starten. **0.3.0-rc13 und älter starten mit dem Abschnitt nicht** (`unknown keys: database.…`).
+
+**Nachsehen, ob die Sperre stört:** `postkauz.exe doctor` nennt in der Zeile `db busy:`, wie oft sie in den letzten 7 Tagen im Weg war und wann zuletzt (Abschnitt 1.5). Wer sie lange hielt, steht im Log: Zeilen `slow write transaction` mit `cmd`, Funktion, `wait_ms` und `hold_ms`.
+
+**Rückweg auf 0.3.0-rc13** (`postkauz-rc13.exe`; Skript: [abnahme_D22.md](abnahme_D22.md) Abschnitt 6): kein Schema-Upgrade (Schema 22), keine neue Herkunft einer Aktion, kein neuer Vermerk in `meta`, **kein Rückbau an der Datenbank**. Zu beachten:
+
+1. **`[database]` vorher aus `config.toml` nehmen**, falls gesetzt (rc13 startet damit nicht; das betrifft jede Aufgabe und den MCP-Server der Claude-App). `[output]` bleibt stehen, rc13 kennt es.
+2. Unter rc13 warten auch Hintergrundläufe nur 5 s, ein Lauf ohne Arbeit nimmt die Schreibsperre trotzdem, und eine belegte Datenbank erscheint als `internal_error` statt `busy`. Log-Zeilen tragen weder `pid` noch `cmd`.
+3. **Aktionen:** A17 legt keine neue Herkunft an; die Prüfung aus 1.7c (keine Aktion `draft_update`/`draft_discard` offen) gilt weiter.
+
 ### 1.8 Zusammenspiel mit dem Audit-Export
 
 Beide Aufgaben vertragen sich: Der Audit-Export liest nur das Audit und schreibt Dateien an den zweiten Ort; der Dauer-Sync hält nur die Sperren der Konten. Richte den Export ein, wie im README („Daily audit export“) beschrieben, mit **denselben** Pfaden:
