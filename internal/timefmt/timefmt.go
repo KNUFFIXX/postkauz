@@ -77,8 +77,13 @@ func UTCText(t time.Time) string {
 	if l := Zone(); l != nil {
 		return t.In(l).Format("2006-01-02 15:04 -07:00")
 	}
-	return t.UTC().Format("2006-01-02 15:04 UTC")
+	return StoredText(t)
 }
+
+// StoredText ist ein Zeitpunkt in einem Text, der gespeichert wird (etwa
+// accounts.last_error): immer UTC, gleich welche Zone eingestellt ist (A17
+// Teil 5 (c)).
+func StoredText(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
 
 // ReformatRFC3339 liest einen gespeicherten RFC-3339-Text (etwa
 // push_attempt.failed_at) und gibt ihn in der Zone loc aus; bei loc == nil
@@ -92,13 +97,4 @@ func ReformatRFC3339(loc *time.Location, s string) string {
 		return s
 	}
 	return t.In(loc).Format(time.RFC3339)
-}
-
-// Name nennt die eingestellte Zone für doctor ("UTC" ohne Zone).
-func Name() string {
-	l := Zone()
-	if l == nil {
-		return "UTC"
-	}
-	return l.String()
 }

@@ -255,6 +255,10 @@ const notInMailboxCond = `NOT EXISTS (SELECT 1 FROM message_mailboxes mm WHERE m
 // keine zweite anlegen. Zu einem geschlossenen Entwurf legt PostKauz keine
 // neue Kopie mehr ab (Ablage nur für offene, draftPushPending), es gibt
 // also keine neuere Fassung, die an einer älteren hängen bleiben könnte.
+// Eine Ausnahme schadet nicht: Schließt der Entwurf, während sein APPEND
+// schon läuft, landet die neueste Fassung noch im Entwürfe-Ordner
+// (drafts.pushed_after_close). Sie liegt in einem Ordner mit Rolle drafts
+// und trägt \Draft; dann gelten die ersten beiden Teile.
 // Die ersten beiden Teile (\Draft, Entwürfe-Ordner) gelten unverändert.
 // Nur für notInMailboxCond; notDraftCond und seine anderen Nutzer bleiben.
 const notDraftCopyCond = `m.flag_draft = 0

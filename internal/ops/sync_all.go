@@ -191,7 +191,7 @@ func watchAccount(ctx context.Context, name string, credFor func() (provider.Cre
 			thisWait, authErr = allRetryMax, err
 			marked.Store(true)
 			status(fmt.Sprintf("sync --watch --all: no credentials (%s) at %s; retrying every %s", credKind(err),
-				timefmt.UTCText(time.Now()), shortDur(allRetryMax)))
+				timefmt.StoredText(time.Now()), shortDur(allRetryMax)))
 			progress(Progress{Event: "account", Message: fmt.Sprintf("%s; retrying in %s (the other accounts go on)", err.Error(), shortDur(thisWait))})
 		} else {
 			var out SyncOutput
@@ -216,12 +216,12 @@ func watchAccount(ctx context.Context, name string, credFor func() (provider.Cre
 				thisWait, authErr = allRetryMax, err
 				marked.Store(true)
 				status(fmt.Sprintf("sync --watch --all: %s at %s; retrying every %s", credKind(err),
-					timefmt.UTCText(time.Now()), shortDur(allRetryMax)))
+					timefmt.StoredText(time.Now()), shortDur(allRetryMax)))
 				progress(Progress{Event: "account", Message: fmt.Sprintf("%s; retrying in %s (login errors are not retried sooner, to avoid locking the account; the other accounts go on)",
 					err.Error(), shortDur(thisWait))})
 			default:
 				status(fmt.Sprintf("sync --watch --all: stopped (%s) at %s; it runs again after a restart of the task", stopKind(err),
-					timefmt.UTCText(time.Now())))
+					timefmt.StoredText(time.Now())))
 				progress(Progress{Event: "account", Message: "stopped: " + err.Error() + "; the other accounts go on"})
 				return total, err
 			}
