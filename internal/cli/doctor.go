@@ -28,6 +28,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/secrets"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // DoctorReport ist die Ausgabe von `doctor`. Sie enthält Pfade, Zustände und
@@ -37,7 +38,11 @@ type DoctorReport struct {
 	ConfigPath   string `json:"config_path"`
 	ConfigExists bool   `json:"config_exists"`
 	ConfigError  string `json:"config_error,omitempty"`
-	DataDir      string `json:"data_dir"`
+	// OutputTimeZone: [output] time_zone, wie das Programm ausgibt (A15
+	// Teil 1): fehlt ohne Schlüssel (dann UTC wie bisher), sonst "UTC",
+	// "Local" oder der IANA-Name.
+	OutputTimeZone string `json:"output_time_zone,omitempty"`
+	DataDir        string `json:"data_dir"`
 	// Windows (A7): echter Pfad, wenn Windows Datenverzeichnis bzw.
 	// Konfigurationsdatei in den Ordner eines App-Pakets umleitet, und der
 	// Name des Pakets, in dem doctor läuft. Leer = nicht umgeleitet.
@@ -286,6 +291,7 @@ func doctor(ctx context.Context, a *app) DoctorReport {
 		rep.Database, rep.Keyring = "not_checked", "not_checked"
 		return rep
 	}
+	rep.OutputTimeZone = a.cfg.Output.TimeZone.Name
 	doctorPDF(ctx, a, &rep)
 	rep.AttachDir = a.paths.AttachDir
 	rep.ExportDir = a.paths.ExportDir
@@ -404,11 +410,12 @@ func doctor(ctx context.Context, a *app) DoctorReport {
 			}
 		}
 		if ia, ok := incomplete[acc.Name]; ok {
-			at := ia.LastAt
+			// A15 Teil 1: im JSON in der Zone der Ausgaben (ohne Schlüssel UTC).
+			at := timefmt.Out(ia.LastAt)
 			da.IncompleteAnswers, da.IncompleteAnswersLast, da.IncompleteAnswersAt = ia.Total, ia.Last, &at
 			if time.Since(at) < 7*24*time.Hour {
 				rep.Warnings = append(rep.Warnings, fmt.Sprintf("account %s: %d incomplete server answers in the sync of %s (%d in total); nothing was removed, the next sync retries; if this repeats every day, the server answers inconsistently (see the log)",
-					acc.Name, ia.Last, at.Format("2006-01-02 15:04 UTC"), ia.Total))
+					acc.Name, ia.Last, timefmt.UTCText(at), ia.Total))
 			}
 		}
 		doctorExtractCounts(ctx, db, acc, &da, &rep)
@@ -559,10 +566,10 @@ func doctorOAuthAccount(ctx context.Context, db *store.SQLite, sec secrets.Store
 	case err == nil:
 		da.Token = "stored"
 		if !saved.Expiry.IsZero() {
-			da.TokenExpiry = saved.Expiry.UTC().Format(time.RFC3339)
+			da.TokenExpiry = timefmt.Format(saved.Expiry.UTC(), time.RFC3339)
 		}
 		if !saved.UpdatedAt.IsZero() {
-			da.TokenUpdatedAt = saved.UpdatedAt.UTC().Format(time.RFC3339)
+			da.TokenUpdatedAt = timefmt.Format(saved.UpdatedAt.UTC(), time.RFC3339)
 		}
 	case errors.Is(err, secrets.ErrNotFound):
 		da.Token = "missing"
@@ -593,7 +600,7 @@ func doctorTokenRefresh(ctx context.Context, db *store.SQLite, acc store.Account
 	if !ok {
 		return
 	}
-	at := last.TS.UTC().Format(time.RFC3339)
+	at := timefmt.Format(last.TS.UTC(), time.RFC3339)
 	tr := &DoctorTokenRefresh{Result: string(last.Result), Reason: last.Reason, At: at}
 	da.TokenRefresh = tr
 	if last.Result != audit.ResultError || (!saved.UpdatedAt.IsZero() && last.TS.Before(saved.UpdatedAt)) {
@@ -779,7 +786,7 @@ func doctorAudit(ctx context.Context, db *store.SQLite, rep *DoctorReport, now t
 		}
 	}
 	if !last.ExportedAt.IsZero() {
-		rep.AuditLastExport = last.ExportedAt.UTC().Format(time.RFC3339)
+		rep.AuditLastExport = timefmt.Format(last.ExportedAt.UTC(), time.RFC3339)
 		rep.AuditExportLocation = last.Location
 	}
 	stale := false
@@ -802,6 +809,9 @@ func printDoctor(w io.Writer, r DoctorReport) {
 	}
 	if r.ConfigError != "" {
 		fmt.Fprintf(w, "           error: %s\n", r.ConfigError)
+	}
+	if r.OutputTimeZone != "" {
+		fmt.Fprintf(w, "           output time zone: %s\n", r.OutputTimeZone)
 	}
 	fmt.Fprintf(w, "data dir:  %s\n", r.DataDir)
 	if r.DataDirReal != "" {
@@ -924,7 +934,7 @@ func printDoctor(w io.Writer, r DoctorReport) {
 			}
 			if a.IncompleteAnswersAt != nil {
 				fmt.Fprintf(w, "    incomplete server answers: %d (last: %d on %s)\n", a.IncompleteAnswers, a.IncompleteAnswersLast,
-					a.IncompleteAnswersAt.Format("2006-01-02 15:04 UTC"))
+					timefmt.UTCText(*a.IncompleteAnswersAt))
 			}
 		}
 	}

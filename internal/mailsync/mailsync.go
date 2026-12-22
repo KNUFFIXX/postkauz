@@ -741,7 +741,8 @@ func (e *Engine) applyChanges(ctx context.Context, mb store.Mailbox, since provi
 	// und die neue als neu. Die alte Kopie belegt bei der Suche nach der
 	// vorhandenen Zeile den Ordner nicht mehr (LinkQuery.Removed), außer
 	// bei Entwürfen (Kopf mit \Draft, Message-ID eines Entwurfs oder
-	// notDraftCond in der Abfrage): Nach drafts.update mit gleich langem
+	// notDraftCopyCond in der Abfrage, dort seit A15 Teil 2 nur die
+	// Message-ID offener Entwürfe): Nach drafts.update mit gleich langem
 	// Text darf die neue Kopie nicht an der Zeile der alten Fassung hängen.
 	// Damit die neue Kopie die Zeile nicht doppelt im Ordner einträgt
 	// (Primärschlüssel message_id, mailbox_id), wendet schon der erste

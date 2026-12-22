@@ -11,6 +11,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/provider"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // MaxLinkSizeExtra: So viele Bytes darf die lokale Kopie größer sein als
@@ -408,7 +409,7 @@ func MailboxesList(repo AccountRepo, boxes MailboxRepo) Operation {
 				mi := MailboxInfo{ID: m.ID, Path: m.Path, Name: m.Name, Role: m.Role, Total: m.Total, Mirrored: m.Mirrored,
 					Unread: m.Unread, SyncPhase: m.Phase, UIDValidity: m.UIDValidity}
 				if !m.LastSyncAt.IsZero() {
-					mi.LastSyncAt = m.LastSyncAt.UTC().Format(time.RFC3339)
+					mi.LastSyncAt = timefmt.Format(m.LastSyncAt.UTC(), time.RFC3339)
 				}
 				out.Mailboxes = append(out.Mailboxes, mi)
 			}

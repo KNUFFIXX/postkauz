@@ -12,6 +12,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/mailaddr"
 	"github.com/KNUFFIXX/postkauz/internal/sanitize"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // Geplantes Senden (A10 Teil 2; docs/versanderkennung.md, Abschnitt
@@ -89,19 +90,19 @@ func ScheduledActive(sc store.Scheduled, ok bool) bool {
 }
 
 // scheduledDenied ist die Ablehnung draft_scheduled.
-func scheduledDenied(id int64, sc store.Scheduled) error {
+func (s *Service) scheduledDenied(id int64, sc store.Scheduled) error {
 	return denied(ReasonDraftScheduled, "draft %d is scheduled in the mail client for %s and not sent yet; it is not changed here "+
-		"(cancel the schedule in the mail client first; draft abandon and draft mark-sent stay possible)", id, sc.At.UTC().Format(time.RFC3339))
+		"(cancel the schedule in the mail client first; draft abandon and draft mark-sent stay possible)", id, timefmt.FormatIn(s.OutputZone, sc.At.UTC(), time.RFC3339))
 }
 
 // checkScheduled lehnt in der Transaktion ab, wenn der Entwurf geplant ist.
-func checkScheduled(x *store.DraftTx, id int64) error {
+func (s *Service) checkScheduled(x *store.DraftTx, id int64) error {
 	sc, ok, err := x.ScheduledOf(id)
 	if err != nil {
 		return err
 	}
 	if ScheduledActive(sc, ok) {
-		return scheduledDenied(id, sc)
+		return s.scheduledDenied(id, sc)
 	}
 	return nil
 }
@@ -115,7 +116,7 @@ func (s *Service) CheckScheduled(ctx context.Context, id int64) error {
 		return err
 	}
 	if ScheduledActive(sc, ok) {
-		return scheduledDenied(id, sc)
+		return s.scheduledDenied(id, sc)
 	}
 	return nil
 }

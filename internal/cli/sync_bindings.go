@@ -16,6 +16,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/drafts"
 	"github.com/KNUFFIXX/postkauz/internal/ops"
 	"github.com/KNUFFIXX/postkauz/internal/secrets"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // --- sync -------------------------------------------------------------------
@@ -99,7 +100,7 @@ func syncProgress(cmd *cobra.Command, a *app) func(ops.Progress) {
 			// Zustand eines Kontos unter --all (wartet, endet); auch ins Log.
 			a.log.Warn("sync --watch --all: account", "account", p.Account, "message", p.Message)
 			if !asJSON {
-				fmt.Fprintf(a.stdout, "%s  %s%s\n", time.Now().UTC().Format(time.RFC3339), who, termLine(p.Message))
+				fmt.Fprintf(a.stdout, "%s  %s%s\n", timefmt.Format(time.Now().UTC(), time.RFC3339), who, termLine(p.Message))
 			}
 			return
 		}
@@ -130,22 +131,22 @@ func syncProgress(cmd *cobra.Command, a *app) func(ops.Progress) {
 			// Ablage im Entwürfe-Ordner (S2.5); im Dauerbetrieb auch zwischen
 			// zwei Läufen, deshalb mit Zeit auf stdout.
 			if watching, _ := cmd.Flags().GetBool("watch"); watching {
-				fmt.Fprintf(a.stdout, "%s  %s%d drafts put into %s\n", time.Now().UTC().Format(time.RFC3339), who, p.Done, termLine(p.Mailbox))
+				fmt.Fprintf(a.stdout, "%s  %s%d drafts put into %s\n", timefmt.Format(time.Now().UTC(), time.RFC3339), who, p.Done, termLine(p.Mailbox))
 			}
 		case "actions":
 			// Postfach-Aktionen (V6 der Nachbesserung T2): im Dauerbetrieb
 			// je Takt mit Ergebnis eine Zeile; der einmalige Lauf nennt sie
 			// in der Zusammenfassung.
 			if watching, _ := cmd.Flags().GetBool("watch"); watching {
-				fmt.Fprintf(a.stdout, "%s  %sactions: %s\n", time.Now().UTC().Format(time.RFC3339), who, termLine(p.Message))
+				fmt.Fprintf(a.stdout, "%s  %sactions: %s\n", timefmt.Format(time.Now().UTC(), time.RFC3339), who, termLine(p.Message))
 			}
 		case "sync_request":
 			// Angeforderter Sync (Job sync, T2): nur im Dauerbetrieb.
-			fmt.Fprintf(a.stdout, "%s  %srequested sync (job %d): %s\n", time.Now().UTC().Format(time.RFC3339), who, p.Done, termLine(p.Message))
+			fmt.Fprintf(a.stdout, "%s  %srequested sync (job %d): %s\n", timefmt.Format(time.Now().UTC(), time.RFC3339), who, p.Done, termLine(p.Message))
 		case "round":
 			if r := p.Round; r != nil {
 				line := fmt.Sprintf("%s  %s%d new, %d updated, %d removed, %d errors; %d messages mirrored",
-					time.Now().UTC().Format(time.RFC3339), who, r.New, r.Updated, r.Removed, r.Errors, r.MessagesMirrored)
+					timefmt.Format(time.Now().UTC(), time.RFC3339), who, r.New, r.Updated, r.Removed, r.Errors, r.MessagesMirrored)
 				if p.Message != "" {
 					line += "; " + termLine(p.Message)
 				}

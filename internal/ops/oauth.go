@@ -15,6 +15,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/provider"
 	"github.com/KNUFFIXX/postkauz/internal/secrets"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // AuthOAuth2 ist auth_type der Konten mit Microsoft-Anmeldung (S3.7, E11).
@@ -169,7 +170,7 @@ type AccountsLoginOutput struct {
 func promptMessage(p oauth.Prompt) string {
 	if p.UserCode != "" {
 		return fmt.Sprintf("To sign in, open %s in a browser and enter the code %s (valid until %s).",
-			p.URL, p.UserCode, p.Expires.Local().Format("15:04"))
+			p.URL, p.UserCode, timefmt.Text(p.Expires).Format("15:04"))
 	}
 	if p.BrowserOpened {
 		return "The browser opens the Microsoft sign-in. If it does not, open this address yourself:\n" + p.URL
@@ -258,7 +259,7 @@ func AccountsLogin(repo AccountRepo, creds Credentials) Operation {
 			}
 			out.RefreshToken = "stored"
 			if !tok.Expiry.IsZero() {
-				out.TokenExpiry = tok.Expiry.UTC().Format(time.RFC3339)
+				out.TokenExpiry = timefmt.Format(tok.Expiry.UTC(), time.RFC3339)
 			}
 			return out, nil
 		},

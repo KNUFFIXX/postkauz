@@ -10,6 +10,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/extract"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // Threads und Anhänge lesend (S1.6, minimal; voll mit S1.8).
@@ -56,11 +57,11 @@ type ThreadOutput struct {
 	MessagesOmitted int `json:"messages_omitted"`
 }
 
+// rfc3339 ist ein Zeitpunkt in Ausgaben (JSON, MCP) als RFC 3339; seit A15
+// Teil 1 in der Zone von [output] time_zone (ohne Schlüssel wie bisher,
+// t.Format(time.RFC3339)); Nullzeit = "".
 func rfc3339(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	return t.Format(time.RFC3339)
+	return timefmt.RFC3339(t)
 }
 
 // ThreadsGet zeigt einen Thread mit seinen Nachrichten (nach Datum),

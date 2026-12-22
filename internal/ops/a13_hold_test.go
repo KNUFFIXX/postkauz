@@ -69,6 +69,10 @@ func (e *holdEnv) pushJobs(t *testing.T) int {
 
 func TestA13HoldCreateAndRelease(t *testing.T) {
 	e := newHoldEnv(t)
+	// An der echten Zeit: store.CompleteJob (unten) vergleicht mit
+	// time.Now(); mit dem festen Datum der Umgebung wäre der Test nach dem
+	// Ende des Haltens (15.12.2026) immer rot.
+	e.clock = time.Now().UTC().Truncate(time.Second)
 	ctx := context.Background()
 	jobsBefore := e.pushJobs(t)
 	out := e.create(t, assistant, map[string]any{"hold_until": e.at(14 * 24 * time.Hour)})

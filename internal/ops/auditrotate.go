@@ -14,6 +14,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/brand"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // Rotation des Audits (T3, A03 E8, A14; docs/sicherheit.md, Abschnitt 6):
@@ -244,7 +245,7 @@ func AuditRotate(repo AuditRepo, retain time.Duration) Operation {
 			}
 			now := auditClock().UTC()
 			cutoff := now.Add(-retain)
-			out := AuditRotateOutput{Status: "nothing_to_rotate", Retain: formatDays(retain), Cutoff: cutoff.Format(time.RFC3339), DryRun: call.DryRun}
+			out := AuditRotateOutput{Status: "nothing_to_rotate", Retain: formatDays(retain), Cutoff: timefmt.Format(cutoff, time.RFC3339), DryRun: call.DryRun}
 
 			// Kein Export zugleich (zweite Nachbesserung T3, Punkt 2): Er
 			// hat die Archivliste schon geladen und schriebe verschobene

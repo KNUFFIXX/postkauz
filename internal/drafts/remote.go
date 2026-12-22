@@ -9,6 +9,7 @@ import (
 
 	"github.com/KNUFFIXX/postkauz/internal/audit"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // Serverkopie eines Entwurfs (S2.5, A02 E1, E6, E12; docs/architektur.md,
@@ -591,8 +592,16 @@ func (s *Service) AttemptFailed(ctx context.Context, id int64, kind string) erro
 }
 
 // AttemptFailureNote nennt einen gescheiterten Ablageversuch knapp
-// (Zeitpunkt, Art; A13 Teil 4 (c)); "" ohne Vermerk.
+// (Zeitpunkt, Art; A13 Teil 4 (c)); "" ohne Vermerk. Der Zeitpunkt ist
+// gespeichert in UTC (FailedAt) und wird in der Zone der Ausgaben
+// ([output] time_zone, A15 Teil 1) neu formatiert.
 func AttemptFailureNote(a *store.PushAttempt) string {
+	return AttemptFailureNoteIn(timefmt.Zone(), a)
+}
+
+// AttemptFailureNoteIn ist AttemptFailureNote mit ausdrücklicher Zone
+// (nil = gespeicherter Text unverändert).
+func AttemptFailureNoteIn(loc *time.Location, a *store.PushAttempt) string {
 	if a == nil || a.FailedAt == "" {
 		return ""
 	}
@@ -600,7 +609,7 @@ func AttemptFailureNote(a *store.PushAttempt) string {
 	if a.Failure == AttemptTimeout {
 		what = "the server did not answer in time"
 	}
-	return "the last attempt to store it in the Drafts folder failed at " + a.FailedAt + " (" + what + ")"
+	return "the last attempt to store it in the Drafts folder failed at " + timefmt.ReformatRFC3339(loc, a.FailedAt) + " (" + what + ")"
 }
 
 // Rejected vermerkt, dass der Server das Ablegen eines Entwurfs abgelehnt

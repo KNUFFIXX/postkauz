@@ -12,6 +12,7 @@ import (
 
 	"github.com/KNUFFIXX/postkauz/internal/audit"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // Service führt die Übergänge eines Entwurfs aus: je Aufruf eine kurze
@@ -40,6 +41,11 @@ type Service struct {
 	// copy_gone_after, A07 Teil 4; copygone.go): 0 = Standard 24 h,
 	// negativ = abgeschaltet.
 	CopyGoneAfter time.Duration
+	// OutputZone: Zeitzone der Zeitpunkte in Meldungen und Ablehnungen
+	// ([output] time_zone, A15 Teil 1; gesetzt aus der Konfiguration wie
+	// CopyGoneAfter); nil = wie bisher (UTC). Audit-Parameter und Vermerke
+	// bleiben immer UTC.
+	OutputZone *time.Location
 	// PreviousCopies: [draft] previous_copies (A11 Teil 1 (c)): "" oder
 	// "trash" = frühere eigene, unveränderte Kopien gehen nach einer
 	// Änderung in den Papierkorb, "keep" = sie bleiben (wie bis rc8).
@@ -361,7 +367,7 @@ func (s *Service) UpdateHold(ctx context.Context, id int64, c Content, expect st
 			return err
 		}
 		if agent && humanHold(d) {
-			return humanHoldDenied(d)
+			return s.humanHoldDenied(d)
 		}
 		if hc != nil && hc.Lift && !store.HoldValid(d) {
 			// Aufheben ohne Halten: ohne Wirkung, keine Ablehnung (ein
@@ -378,14 +384,14 @@ func (s *Service) UpdateHold(ctx context.Context, id int64, c Content, expect st
 			if s.who != nil {
 				keyID = s.who.KeyID
 			}
-			if err := holdChecks(x, d, agent, keyID); err != nil {
+			if err := s.holdChecks(x, d, agent, keyID); err != nil {
 				return err
 			}
 		}
 		// A10 Teil 2: geplant hat Vorrang vor draft_taken_over (der Mensch
 		// hat den Versand geplant; ein neuer Push legte eine zweite Fassung
 		// neben die geplante).
-		if err := checkScheduled(x, d.ID); err != nil {
+		if err := s.checkScheduled(x, d.ID); err != nil {
 			return err
 		}
 		if d.RemoteState == RemoteTakenOver || d.RemoteState == RemoteMissing {
@@ -552,7 +558,7 @@ func (s *Service) RequestReady(ctx context.Context, id int64, requestedBy, hook 
 		if err != nil {
 			return err
 		}
-		if err := checkScheduled(x, d.ID); err != nil { // A10 Teil 2
+		if err := s.checkScheduled(x, d.ID); err != nil { // A10 Teil 2
 			return err
 		}
 		if chk.Fingerprint != "" && Fingerprint(d) != chk.Fingerprint {
@@ -686,7 +692,7 @@ func (s *Service) decide(ctx context.Context, approvalID int64, ev Event, decide
 			// A13 Teil 1 (a): Halten nur vor der Freigabe; ready und
 			// gehalten zugleich entsteht nie.
 			return denied(ReasonDraftHeld, "draft %d is held until %s; lift the hold first (draft edit %d --hold-until off) "+
-				"or approve after it is in the Drafts folder", d.ID, heldText(d), d.ID)
+				"or approve after it is in the Drafts folder", d.ID, s.heldText(d), d.ID)
 		}
 		switch a.Decision {
 		case DecisionPending:
@@ -709,7 +715,7 @@ func (s *Service) decide(ctx context.Context, approvalID int64, ev Event, decide
 				res.Approval = &na
 			}
 			res.To = Status(res.Draft.Status)
-			deny = denied(ReasonApprovalExpired, "approval %d ran out at %s", a.ID, a.ExpiresAt.Format(time.RFC3339))
+			deny = denied(ReasonApprovalExpired, "approval %d ran out at %s", a.ID, timefmt.FormatIn(s.OutputZone, a.ExpiresAt, time.RFC3339))
 			return nil
 		}
 		if ev == EvApprove && (a.MessageHash == "" || a.MessageHash != messageHash) {

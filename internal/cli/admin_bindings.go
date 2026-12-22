@@ -14,6 +14,7 @@ import (
 
 	"github.com/KNUFFIXX/postkauz/internal/ops"
 	"github.com/KNUFFIXX/postkauz/internal/secrets"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // --- key create / list / revoke (S1.8) -----------------------------------------
@@ -69,7 +70,7 @@ func keyCreateInput(cmd *cobra.Command, _ []string, _ *app) (json.RawMessage, se
 func keyLine(k ops.KeyInfo) string {
 	exp := "never expires"
 	if t, err := time.Parse(time.RFC3339, k.ExpiresAt); err == nil {
-		exp = "expires " + t.Local().Format("2006-01-02")
+		exp = "expires " + timefmt.Text(t).Format("2006-01-02")
 	}
 	dry := "writing calls run as dry run by default"
 	if !k.DryRunDefault {
@@ -107,7 +108,7 @@ func renderKeyList(w io.Writer, out any) error {
 	}
 	day := func(s, none string) string {
 		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			return t.Local().Format("2006-01-02")
+			return timefmt.Text(t).Format("2006-01-02")
 		}
 		return none
 	}
@@ -208,7 +209,7 @@ func renderAudit(w io.Writer, out any) error {
 	for _, e := range o.Events {
 		ts := e.TS
 		if t, err := time.Parse(time.RFC3339, e.TS); err == nil {
-			ts = t.Local().Format("2006-01-02 15:04:05")
+			ts = timefmt.Text(t).Format("2006-01-02 15:04:05")
 		}
 		res := e.Result
 		if e.Reason != "" && e.Reason != "ok" {
@@ -349,7 +350,7 @@ func renderPolicy(w io.Writer, out any) error {
 	}
 	exp := "never"
 	if t, err := time.Parse(time.RFC3339, o.ExpiresAt); err == nil {
-		exp = t.Local().Format("2006-01-02")
+		exp = timefmt.Text(t).Format("2006-01-02")
 	}
 	fmt.Fprintf(w, "key:             %s\nrole:            %s\nscopes:          %s\ndry-run default: %v\nexpires:         %s\n"+
 		"max chars:       %d per text for agents\ndraft-only:      %v (nothing is ever sent)\noperations:\n",

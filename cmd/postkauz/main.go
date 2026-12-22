@@ -11,6 +11,11 @@ import (
 	// Extraktor-Modus, wenn es als eigener Kindprozess für die
 	// Textextraktion gestartet wird (internal/extract).
 	_ "github.com/KNUFFIXX/postkauz/internal/extract"
+	// Zeitzonendaten im Programm (A15 Teil 1, [output] time_zone): Windows
+	// bringt keine mit. Als Import, nicht als Build-Tag, damit der Nachbau
+	// nach docs/betrieb.md Abschnitt 7 ohne zusätzliche Schalter gleich
+	// bleibt.
+	_ "time/tzdata"
 )
 
 // version wird beim Bauen per -ldflags "-X main.version=..." gesetzt.

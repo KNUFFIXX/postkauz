@@ -10,6 +10,7 @@ import (
 
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/store"
+	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
 // Audit lesen, exportieren, prüfen (S1.8; docs/sicherheit.md, Abschnitt 6).
@@ -55,8 +56,14 @@ type AuditEventOutput struct {
 	EndID int64 `json:"end_id,omitempty"`
 }
 
+// auditTSLayout ist das Zeitformat von ts (RFC 3339 mit Millisekunden).
+const auditTSLayout = "2006-01-02T15:04:05.000Z07:00"
+
+// auditEventOut liefert den Eintrag mit ts in UTC, immer: Dieselbe Form geht
+// in den Audit-Export, die Hash-Kette, audit verify und den Vergleich von
+// audit rotate. Die Zone aus [output] time_zone setzt nur audit.list.
 func auditEventOut(r store.AuditRecord) AuditEventOutput {
-	o := AuditEventOutput{ID: r.ID, TS: r.TS.UTC().Format("2006-01-02T15:04:05.000Z07:00"), Actor: string(r.ActorType), Key: r.KeyID,
+	o := AuditEventOutput{ID: r.ID, TS: r.TS.UTC().Format(auditTSLayout), Actor: string(r.ActorType), Key: r.KeyID,
 		Scope: r.Scope, Operation: r.Operation, Params: json.RawMessage(r.ParamsRedacted), Targets: r.Targets,
 		Result: string(r.Result), Reason: r.Reason, DryRun: r.DryRun, DurationMS: r.Duration.Milliseconds(),
 		PolicyVersion: r.PolicyVersion, RefID: r.RefID}
@@ -211,6 +218,7 @@ func AuditList(repo AuditRepo) Operation {
 			out := AuditListOutput{Events: []AuditEventOutput{}}
 			for _, r := range list {
 				o := auditEventOut(r)
+				o.TS = timefmt.Format(r.TS.UTC(), auditTSLayout)
 				o.EndID = r.EndID
 				out.Events = append(out.Events, o)
 			}

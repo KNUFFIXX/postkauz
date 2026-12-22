@@ -82,12 +82,12 @@ func (s *Service) Discard(ctx context.Context, r DiscardRequest) (DiscardResult,
 			}
 			if humanHold(d) {
 				// A13 Teil 1 (a), W-B: vom Menschen gehalten.
-				return humanHoldDenied(d)
+				return s.humanHoldDenied(d)
 			}
 		}
 		// A10: geplant hat Vorrang (wie bei supersede).
 		if !Status(d.Status).Closed() {
-			if err := checkScheduled(x, d.ID); err != nil {
+			if err := s.checkScheduled(x, d.ID); err != nil {
 				return err
 			}
 		}
@@ -107,7 +107,7 @@ func (s *Service) Discard(ctx context.Context, r DiscardRequest) (DiscardResult,
 				return denied(ReasonPushInProgress, "the mail server refused to store the changed draft %d in the Drafts folder; "+
 					"only the human closes it (draft abandon)", d.ID)
 			}
-			if n := AttemptFailureNote(d.PushAttempt); n != "" {
+			if n := AttemptFailureNoteIn(s.OutputZone, d.PushAttempt); n != "" {
 				// A13 Teil 4 (c): Der Versuch kann trotzdem eine Kopie
 				// hinterlassen haben; der Agent bekommt keine neue Befugnis.
 				return denied(ReasonPushInProgress, "draft %d: %s; PostKauz tries again with the next sync; "+

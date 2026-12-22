@@ -225,7 +225,8 @@ type LinkQuery struct {
 	DateHeader time.Time
 	// Removed: UIDs dieses Ordners, die derselbe Lauf als entfernt meldet
 	// (A14 Teil 3 (a), Befund B6). Eine Kopie unter einer davon belegt den
-	// Ordner nicht mehr, außer die Nachricht ist ein Entwurf (notDraftCond).
+	// Ordner nicht mehr, außer die Nachricht ist eine Entwurfskopie
+	// (notDraftCopyCond; Message-ID nur offener Entwürfe, seit A15).
 	// Der Aufrufer setzt Removed nur für Köpfe ohne \Draft und ohne die
 	// Message-ID eines Entwurfs.
 	Removed []uint32
@@ -233,10 +234,29 @@ type LinkQuery struct {
 
 // notInMailboxCond: Die Nachricht m hat im Ordner (erster Platzhalter)
 // keine Kopie; eine Kopie unter einer UID aus der JSON-Liste (zweiter
-// Platzhalter, die im Lauf entfernten) zählt nicht, wenn m kein Entwurf ist
-// (A14 Teil 3 (a)). Leere Liste = wie vor A14.
+// Platzhalter, die im Lauf entfernten) zählt nicht, wenn m keine
+// Entwurfskopie ist (notDraftCopyCond; A14 Teil 3 (a), seit A15 Teil 2
+// enger). Leere Liste = wie vor A14.
 const notInMailboxCond = `NOT EXISTS (SELECT 1 FROM message_mailboxes mm WHERE mm.message_id = m.id AND mm.mailbox_id = ?
-		AND NOT (mm.uid IN (SELECT value FROM json_each(?)) AND ` + notDraftCond + `))`
+		AND NOT (mm.uid IN (SELECT value FROM json_each(?)) AND ` + notDraftCopyCond + `))`
+
+// notDraftCopyCond (A15 Teil 2, Befund W1 der Gegenprüfung): wie notDraftCond, nur
+// zählt die Message-ID eines PostKauz-Entwurfs bloß bei einem offenen
+// Entwurf (draft, pending_approval, ready). Hintergrund: Die gesendete
+// Fassung eines eigenen Entwurfs trägt dessen Message-ID; ist der Entwurf
+// schon sent_by_human und nimmt der Mensch den Stern weg und setzt ihn neu,
+// soll die neue Kopie in „Markiert“ an der vorhandenen Zeile hängen und
+// keine zweite anlegen. Zu einem geschlossenen Entwurf legt PostKauz keine
+// neue Kopie mehr ab (Ablage nur für offene, draftPushPending), es gibt
+// also keine neuere Fassung, die an einer älteren hängen bleiben könnte.
+// Die ersten beiden Teile (\Draft, Entwürfe-Ordner) gelten unverändert.
+// Nur für notInMailboxCond; notDraftCond und seine anderen Nutzer bleiben.
+const notDraftCopyCond = `m.flag_draft = 0
+	AND NOT EXISTS (SELECT 1 FROM message_mailboxes dl JOIN mailboxes db ON db.id = dl.mailbox_id
+		WHERE dl.message_id = m.id AND (dl.flag_draft = 1 OR db.role = 'drafts'
+			OR db.id IN (SELECT remote_mailbox_id FROM drafts WHERE account_id = m.account_id AND remote_mailbox_id IS NOT NULL)))
+	AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.account_id = m.account_id AND d.message_id_header = m.message_id_header
+		AND d.status IN ('draft','pending_approval','ready'))`
 
 // uidsJSON ist die JSON-Liste für notInMailboxCond.
 func uidsJSON(uids []uint32) string {

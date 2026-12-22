@@ -84,6 +84,7 @@ func newRoot(version string, stdin io.Reader, stdout, stderr io.Writer) (*cobra.
 				return usageError{a.cfgErr}
 			}
 		}
+		a.setOutputZone()
 		return nil
 	}
 
