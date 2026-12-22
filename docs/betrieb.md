@@ -328,7 +328,7 @@ Einschalten (nach der Abnahme D21, [abnahme_D21.md](abnahme_D21.md) Abschnitt �
 
 ### 1.7h Wartezeiten der Datenbank und Rückweg von 0.3.0-rc14 auf 0.3.0-rc13 (A17)
 
-**Wartezeiten** (seit 0.3.0-rc14, A17 Teil 1): Es schreibt immer nur ein Prozess in die Datenbank, die anderen warten. Wie lange, hängt von der Rolle ab: Hintergrundläufe (`sync` einmalig, `--watch` und `--all`, `import`, `audit export`, `backup create`) warten bis zu 60 s, alles andere (auch `mcp` und `doctor`) 5 s. Die Werte passen für den Alltag; ändern nur mit Grund:
+**Wartezeiten** (seit 0.3.0-rc14, A17 Teil 1): Es schreibt immer nur ein Prozess in die Datenbank, die anderen warten. Wie lange, hängt von der Rolle ab: Hintergrundläufe (`sync` einmalig, `--watch` und `--all`, `import`, `audit export`, `backup create`) warten bis zu 60 s; das letzte Stück läuft zu Ende, im Grenzfall sind es rund 65 s. Alles andere (auch `mcp` und `doctor`) wartet 5 s. Die Werte passen für den Alltag; ändern nur mit Grund:
 
 ```toml
 [database]
@@ -343,7 +343,7 @@ Werte außerhalb der Grenzen halten jedes Kommando beim Start auf (`config: data
 **Rückweg auf 0.3.0-rc13** (`postkauz-rc13.exe`; Skript: [abnahme_D22.md](abnahme_D22.md) Abschnitt 6): kein Schema-Upgrade (Schema 22), keine neue Herkunft einer Aktion, kein neuer Vermerk in `meta`, **kein Rückbau an der Datenbank**. Zu beachten:
 
 1. **`[database]` vorher aus `config.toml` nehmen**, falls gesetzt (rc13 startet damit nicht; das betrifft jede Aufgabe und den MCP-Server der Claude-App). `[output]` bleibt stehen, rc13 kennt es.
-2. Unter rc13 warten auch Hintergrundläufe nur 5 s, ein Lauf ohne Arbeit nimmt die Schreibsperre trotzdem, und eine belegte Datenbank erscheint als `internal_error` statt `busy`. Log-Zeilen tragen weder `pid` noch `cmd`.
+2. Unter rc13 warten auch Hintergrundläufe nur 5 s, ein Lauf ohne Arbeit nimmt die Schreibsperre trotzdem, und eine belegte Datenbank erscheint als allgemeiner Fehler (Code `error`) statt `busy`. Log-Zeilen tragen weder `pid` noch `cmd`.
 3. **Aktionen:** A17 legt keine neue Herkunft an; die Prüfung aus 1.7c (keine Aktion `draft_update`/`draft_discard` offen) gilt weiter.
 
 ### 1.8 Zusammenspiel mit dem Audit-Export

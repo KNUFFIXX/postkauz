@@ -11,7 +11,7 @@ Auftrag A17 (22.12.2026, Zweig `claude/a17-schreibsperre`, Basis `main` `abca89d
 #### Added
 
 - **`[database] busy_timeout` und `busy_timeout_background`** (Teil 1): Werkzeuge warten 5 s auf die Schreibsperre, Hintergrundläufe (`sync`, `import`, `audit export`, `backup create`) bis zu 60 s. Abbruch wirkt auch während des Wartens. **0.3.0-rc13 startet mit dem Abschnitt nicht.**
-- **Fehlercode `busy`** (Teil 3) in CLI (`--json`, Exit 1) und MCP statt `internal_error`; die Meldung sagt, ob nichts geschah oder ob das Ergebnis geprüft werden muss. Lesende Operationen versucht PostKauz einmal erneut.
+- **Fehlercode `busy`** (Teil 3) in CLI (`--json`, Exit 1) und MCP statt des allgemeinen `error`; die Meldung sagt, ob nichts geschah oder ob das Ergebnis geprüft werden muss. Lesende Operationen versucht PostKauz einmal erneut.
 - **Wer hält die Datenbank** (Teil 4): Log-Zeilen mit `pid`, `cmd` und in Lauf und Takt `account`; `doctor` nennt `database_busy` (Zeile `db busy:`) und beide Wartezeiten; Log-Zeile `slow write transaction` mit Funktion, `wait_ms` und `hold_ms` ab 2 s.
 - **Abnahme D22** ([abnahme_D22.ps1](docs/abnahme_D22.ps1), [abnahme_D22.md](docs/abnahme_D22.md); Teil 6), mit den Funden aus D21: Administratorrechte vor dem ersten ändernden Schritt, Pfade mit Leerzeichen ganz maskiert, Vergleich mit dem Zeitpunkt des Tauschs, keine still übergangene Aufgabe.
 
