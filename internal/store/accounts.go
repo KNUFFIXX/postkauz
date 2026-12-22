@@ -394,4 +394,4 @@ func (s *SQLite) QueryIntForTest(query string, args ...any) (int, error) {
 func (s *SQLite) MigrateToForTest(ctx context.Context, max int) error { return s.migrateTo(ctx, max) }
 
 // DBForTest gibt die Datenbank frei. Nur für Tests.
-func (s *SQLite) DBForTest() *sql.DB { return s.db }
+func (s *SQLite) DBForTest() *sql.DB { return s.db.DB }

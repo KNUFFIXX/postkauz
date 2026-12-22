@@ -221,7 +221,7 @@ func (r *Runner) RunAccount(ctx context.Context, accountID int64) (Report, error
 // release gibt einen Job nach Abbruch oder erschöpftem Budget zurück (auch
 // wenn ctx schon beendet ist).
 func (r *Runner) release(ctx context.Context, j store.Job) {
-	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	c, cancel := store.DetachGrace(ctx, 5*time.Second)
 	defer cancel()
 	if err := r.Store.ReleaseJob(c, j.ID, r.owner(), time.Now()); err != nil {
 		r.log().Warn("job could not be released", "type", j.Type, "error", err.Error())
@@ -237,7 +237,7 @@ func (r *Runner) fail(ctx context.Context, j store.Job, err error) error {
 	}
 	backoff := time.Minute << min(j.Attempts, 6)
 	backoff = min(backoff, time.Hour)
-	if e := r.Store.FailJob(context.WithoutCancel(ctx), j.ID, r.owner(), err.Error(), MaxAttempts, time.Now().Add(backoff)); e != nil {
+	if e := r.Store.FailJob(store.Detach(ctx), j.ID, r.owner(), err.Error(), MaxAttempts, time.Now().Add(backoff)); e != nil {
 		r.log().Warn("job failure could not be recorded", "type", j.Type, "error", e.Error())
 	}
 	return err

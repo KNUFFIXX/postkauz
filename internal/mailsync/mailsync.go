@@ -345,7 +345,7 @@ func (e *Engine) SyncAll(ctx context.Context, o Options) (Report, error) {
 		// Unvollständige Serverantworten für doctor festhalten (K2), auch
 		// nach Abbruch des Laufs (LIST ohne INBOX).
 		if rep.Incomplete > 0 {
-			if err := e.Store.RecordIncompleteAnswers(context.WithoutCancel(ctx), e.AccountID, rep.Incomplete, time.Now()); err != nil {
+			if err := e.Store.RecordIncompleteAnswers(store.Detach(ctx), e.AccountID, rep.Incomplete, time.Now()); err != nil {
 				e.log().Warn("incomplete server answers not recorded", "error", err.Error())
 			}
 		}

@@ -80,7 +80,7 @@ func doctorSecrets(ctx context.Context, a *app, rep DoctorReport) *DoctorSecrets
 	var db *store.SQLite
 	if rep.Database == "ok" {
 		var err error
-		if db, err = store.Open(p.Database); err != nil {
+		if db, err = store.OpenWith(p.Database, a.storeOptions()); err != nil {
 			add(secretscan.Finding{Check: "database", Status: secretscan.Warn, Detail: err.Error()})
 			db = nil
 		} else {

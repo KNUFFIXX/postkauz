@@ -199,6 +199,7 @@ func (a *app) runBinding(cmd *cobra.Command, args []string, b binding, op ops.Op
 			return err
 		}
 	}
+	a.op = b.op
 	x, err := a.open(cmd.Context())
 	if err != nil {
 		return err

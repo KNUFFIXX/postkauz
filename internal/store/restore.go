@@ -35,7 +35,7 @@ func (s *SQLite) SnapshotTo(ctx context.Context, dest string) error {
 		return fmt.Errorf("store: snapshot: %w", err)
 	}
 	_ = f.Close()
-	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, dest); err != nil {
+	if _, err := s.db.DB.ExecContext(ctx, `VACUUM INTO ?`, dest); err != nil {
 		_ = os.Remove(dest)
 		return fmt.Errorf("store: snapshot: %w", err)
 	}

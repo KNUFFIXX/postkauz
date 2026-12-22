@@ -227,7 +227,7 @@ func (r *Runner) Run(ctx context.Context, accountID int64, remote Remote) (Repor
 		if err != nil {
 			return rep, err // Aktion bleibt running; der nächste Lauf macht den Rest
 		}
-		st, err := r.Store.FinishAction(context.WithoutCancel(ctx), a.ID, unsaved, code, r.now())
+		st, err := r.Store.FinishAction(store.Detach(ctx), a.ID, unsaved, code, r.now())
 		if err != nil {
 			return rep, err
 		}
@@ -385,7 +385,7 @@ func (r *Runner) runOne(ctx context.Context, a store.Action, boxes map[int64]sto
 		if err != nil && fatal(ctx, err) {
 			return saved, nil, "", err
 		}
-		if err := r.Store.SaveTargetResults(context.WithoutCancel(ctx), a.ID, res, r.now()); err != nil {
+		if err := r.Store.SaveTargetResults(store.Detach(ctx), a.ID, res, r.now()); err != nil {
 			return saved, nil, "", err
 		}
 		saved = append(saved, res...)

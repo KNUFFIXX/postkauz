@@ -263,7 +263,7 @@ func (s *SQLite) ApplyImport(ctx context.Context, b ImportBatch) (res ImportResu
 // mergeImportFlags überträgt Flags und Keywords einer importierten Kopie auf
 // die Nachricht, solange der Server sie nicht führt (keine Zuordnung in
 // message_mailboxes). Ein Flag bleibt gesetzt, wenn eine Kopie es trägt.
-func mergeImportFlags(ctx context.Context, tx *sql.Tx, mid int64, f ImportFolderFlags) error {
+func mergeImportFlags(ctx context.Context, tx *writeTx, mid int64, f ImportFolderFlags) error {
 	_, err := tx.ExecContext(ctx, `UPDATE messages SET flag_seen = MAX(flag_seen, ?), flag_flagged = MAX(flag_flagged, ?),
 		flag_answered = MAX(flag_answered, ?), flag_draft = MAX(flag_draft, ?),
 		keywords = (SELECT json_group_array(value) FROM (SELECT value FROM json_each(messages.keywords)

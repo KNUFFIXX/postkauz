@@ -611,7 +611,7 @@ func (s *SQLite) ApplyBatch(ctx context.Context, b MirrorBatch) (res BatchResult
 // derselben Transaktion). Die Flags kommen aus n.Link. deletedAt setzt
 // deleted_remote_at (nil = vom Server gemeldet; der Import setzt den
 // Zeitpunkt, weil der Server die Nachricht nicht führt).
-func insertMessage(ctx context.Context, tx *sql.Tx, accountID int64, n NewMessage, now int64, deletedAt any) (int64, error) {
+func insertMessage(ctx context.Context, tx *writeTx, accountID int64, n NewMessage, now int64, deletedAt any) (int64, error) {
 	if n.BlobSHA256 != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO blobs(sha256, size, compressed, created_at) VALUES (?,?,?,?)
 			ON CONFLICT(sha256) DO NOTHING`, n.BlobSHA256, n.BlobSize, b2i(n.BlobCompressed), now); err != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/crash"
 	"github.com/KNUFFIXX/postkauz/internal/oauth"
 	"github.com/KNUFFIXX/postkauz/internal/provider"
+	"github.com/KNUFFIXX/postkauz/internal/store"
 	"github.com/KNUFFIXX/postkauz/internal/timefmt"
 )
 
@@ -92,9 +93,9 @@ func watchAllAccounts(ctx context.Context, repo AccountRepo, creds Credentials, 
 		status := func(msg string) {
 			var err error
 			if msg == "" {
-				_, err = repo.ClearAccountError(context.WithoutCancel(ctx), a.ID)
+				_, err = repo.ClearAccountError(store.Detach(ctx), a.ID)
 			} else {
-				err = repo.SetAccountStatus(context.WithoutCancel(ctx), a.ID, "error", msg)
+				err = repo.SetAccountStatus(store.Detach(ctx), a.ID, "error", msg)
 			}
 			if err != nil {
 				progress(Progress{Event: "account", Message: "could not record the account status: " + ErrorKinds(err)})

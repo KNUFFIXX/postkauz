@@ -209,7 +209,7 @@ func (s *SQLite) CreateAction(ctx context.Context, n NewAction) (a Action, err e
 }
 
 // insertAction schreibt die Aktion und ihre Ziele (ohne Antrag, ohne Job).
-func insertAction(ctx context.Context, tx *sql.Tx, n NewAction, params string) (int64, error) {
+func insertAction(ctx context.Context, tx *writeTx, n NewAction, params string) (int64, error) {
 	count := n.MessageCount
 	if count <= 0 {
 		count = len(n.Targets)
@@ -259,7 +259,7 @@ func (x *DraftTx) CreateQueuedAction(n NewAction) (int64, error) {
 
 // queueAction macht eine Aktion ausführbar: mark ändert den Spiegel sofort
 // (pending_flags hält die Werte davor), der Job wird eingereiht bzw. fällig.
-func queueAction(ctx context.Context, tx *sql.Tx, id int64, kind string, p ActionParams, accountID int64, keyID string, auditID, now int64) error {
+func queueAction(ctx context.Context, tx *writeTx, id int64, kind string, p ActionParams, accountID int64, keyID string, auditID, now int64) error {
 	if kind == ActionMark && p.Mark != nil {
 		if err := applyLocalMark(ctx, tx, id, *p.Mark, now); err != nil {
 			return err
@@ -284,7 +284,7 @@ func enqueueActionJob(ctx context.Context, tx execQuerier, accountID int64, keyI
 
 // applyLocalMark setzt die Flags der Zielkopien im Spiegel und merkt die
 // Werte davor in pending_flags (für Rücknahme, wenn der Server ablehnt).
-func applyLocalMark(ctx context.Context, tx *sql.Tx, actionID int64, m MarkParams, now int64) error {
+func applyLocalMark(ctx context.Context, tx *writeTx, actionID int64, m MarkParams, now int64) error {
 	rows, err := tx.QueryContext(ctx, `SELECT mm.message_id, mm.mailbox_id, mm.flag_seen, mm.flag_flagged, mm.pending_flags
 		FROM action_targets t JOIN message_mailboxes mm ON mm.message_id = t.message_id AND mm.mailbox_id = t.mailbox_id AND mm.uid = t.uid
 		WHERE t.action_id = ?`, actionID)
@@ -822,7 +822,7 @@ func (s *SQLite) SaveTargetResults(ctx context.Context, id int64, results []Targ
 // applyResults schreibt Ergebnisse von Zielen und passt den Spiegel an
 // (Kopf von FinishAction); touchedBoxes sammelt die Ordner, deren Zähler
 // neu berechnet werden.
-func applyResults(ctx context.Context, tx *sql.Tx, id int64, kind string, results []TargetResult, ms int64, touchedBoxes map[int64]bool) error {
+func applyResults(ctx context.Context, tx *writeTx, id int64, kind string, results []TargetResult, ms int64, touchedBoxes map[int64]bool) error {
 	// V7: Ein MOVE je Quellordner; mit mehr als einer UID ist die
 	// Zuordnung alter zu neuer UID unsicher (go-imap sortiert die UID-Mengen,
 	// die Reihenfolge der COPYUID-Antwort geht verloren). Die neue
@@ -860,7 +860,7 @@ func applyResults(ctx context.Context, tx *sql.Tx, id int64, kind string, result
 // settlePending löst die offene Änderung einer Kopie auf: angenommen
 // (pending fällt) oder abgelehnt (Werte davor zurück). Nur, wenn die
 // Kopie noch die Änderung dieser Aktion trägt.
-func settlePending(ctx context.Context, tx *sql.Tx, actionID, messageID, mailboxID int64, accepted bool, now int64) error {
+func settlePending(ctx context.Context, tx *writeTx, actionID, messageID, mailboxID int64, accepted bool, now int64) error {
 	var raw sql.NullString
 	err := tx.QueryRowContext(ctx, `SELECT pending_flags FROM message_mailboxes WHERE message_id = ? AND mailbox_id = ?`,
 		messageID, mailboxID).Scan(&raw)
@@ -899,7 +899,7 @@ func settlePending(ctx context.Context, tx *sql.Tx, actionID, messageID, mailbox
 // moveLink trägt eine verschobene Kopie im Spiegel um. unsure: Sie kam mit
 // weiteren UIDs in einem MOVE (V7); die neue Verknüpfung bekommt dann
 // content_loaded = 0.
-func moveLink(ctx context.Context, tx *sql.Tx, actionID int64, r TargetResult, unsure bool, now int64) error {
+func moveLink(ctx context.Context, tx *writeTx, actionID int64, r TargetResult, unsure bool, now int64) error {
 	var uid int64
 	var seen, flagged, answered, draft, loaded int
 	var kw string

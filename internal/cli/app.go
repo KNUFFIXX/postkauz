@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -99,6 +100,25 @@ type app struct {
 	// docs/sicherheit.md, Abschnitt 4); open zieht dann auch keine
 	// Schlüsselbund-Einträge um.
 	noCredentials bool
+	// op ist die Operation des Kommandos (runBinding); leer bei mcp, doctor
+	// und restore. Aus ihr folgt die Rolle beim Warten auf die
+	// Schreibsperre (storeOptions).
+	op string
+}
+
+// backgroundOps sind die Hintergrundläufe (A17 Teil 1 (b)): Sie warten bis
+// [database] busy_timeout_background auf die Schreibsperre. Alles andere,
+// auch mcp (stdio und HTTP) und doctor, ist ein Werkzeug und gibt nach
+// busy_timeout auf.
+var backgroundOps = []string{"audit.export", "backup.create", "import.run", "sync.run"}
+
+// storeOptions sind die Wartezeiten der Rolle dieses Prozesses.
+func (a *app) storeOptions() store.Options {
+	o := store.Options{BusyTimeout: a.cfg.Database.BusyTimeout}
+	if slices.Contains(backgroundOps, a.op) {
+		o.Wait = a.cfg.Database.BusyTimeoutBackground
+	}
+	return o
 }
 
 // denyInspection schützt Prozesse mit Zugangsdaten (procguard); Tests
@@ -170,7 +190,7 @@ func (a *app) open(ctx context.Context) (*ops.Executor, error) {
 		a.log.Info("restricted permissions", "path", c.Path, "from", config.OctalMode(c.Old), "to", config.OctalMode(c.New))
 	}
 
-	st, err := store.Open(a.paths.Database)
+	st, err := store.OpenWith(a.paths.Database, a.storeOptions())
 	if err != nil {
 		return nil, err
 	}

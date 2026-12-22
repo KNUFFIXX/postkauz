@@ -345,7 +345,7 @@ func doctor(ctx context.Context, a *app) DoctorReport {
 		rep.Database = "missing"
 		return rep
 	}
-	db, err := store.Open(a.paths.Database)
+	db, err := store.OpenWith(a.paths.Database, a.storeOptions())
 	if err != nil {
 		rep.Database = "error"
 		rep.Warnings = append(rep.Warnings, "database: "+err.Error())

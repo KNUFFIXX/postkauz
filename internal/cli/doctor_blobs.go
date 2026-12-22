@@ -99,7 +99,7 @@ func doctorBlobs(ctx context.Context, a *app, rep DoctorReport, mode string) *Do
 		out.Problems++
 		return out
 	}
-	db, err := store.Open(a.paths.Database)
+	db, err := store.OpenWith(a.paths.Database, a.storeOptions())
 	if err != nil {
 		return fail("database", err)
 	}

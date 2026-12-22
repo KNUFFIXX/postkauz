@@ -218,7 +218,7 @@ type DraftFilter struct {
 // DraftTx ist eine laufende Schreibtransaktion für Entwürfe.
 type DraftTx struct {
 	ctx context.Context
-	tx  *sql.Tx
+	tx  *writeTx
 }
 
 // DraftTx führt fn in einer Schreibtransaktion aus (BEGIN IMMEDIATE: die

@@ -15,6 +15,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/crash"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/secrets"
+	"github.com/KNUFFIXX/postkauz/internal/store"
 )
 
 // Executor führt Operationen durch die feste Kette aus:
@@ -406,9 +407,10 @@ func (x *Executor) Execute(ctx context.Context, req Request) (Result, error) {
 	end.TS = endAt.UTC()
 	end.Duration = endAt.Sub(start)
 	// Der häufigste Handler-Fehler ist ein Abbruch (Strg+C): ctx ist dann
-	// schon beendet. Der Abschluss läuft deshalb ohne dessen Abbruch, aber
-	// mit eigener Frist. Ein Fehler hier verdeckt nie das Ergebnis.
-	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), auditGrace)
+	// schon beendet. Der Abschluss läuft deshalb ohne dessen Abbruch, ab dem
+	// Abbruch mit eigener Frist (auditGrace); vorher gilt die Wartezeit der
+	// Rolle (A17 Teil 1 (d)). Ein Fehler hier verdeckt nie das Ergebnis.
+	actx, cancel := store.DetachGrace(ctx, auditGrace)
 	if _, err := x.appendAudit(actx, end); err != nil && x.OnAuditError != nil {
 		x.OnAuditError(op.Name, auditID, err)
 	}
