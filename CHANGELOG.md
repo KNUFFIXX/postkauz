@@ -11,6 +11,7 @@ Auftrag A19 (23.12.2026, Zweig `claude/a19-schriftgroesse`, Basis `main` `d0b24b
 #### Added
 
 - **`sync --json` nennt `cleaned`** (Zahl der neu aufbereiteten Nachrichten, immer) und `cleanup_deferred` (nur, wenn dieser Schritt vorzeitig endete). Das Log nennt zusätzlich die Dauer.
+- **Nachbesserung 1 nach der Gegenprüfung:** bekannte Lücken bei verstecktem Text und die Zahlen des Browser-Vergleichs in [sicherheit.md](docs/sicherheit.md) berichtigt, `cleaned` und `cleanup_deferred` in [cli.md](docs/cli.md) genauer beschrieben, drei Tests ergänzt. Das Programm verhält sich unverändert. D25 wertet einen kurzen Verbindungsabbruch im zweiten Lauf nicht mehr als FAIL.
 - **Abnahme D25** ([abnahme_D25.ps1](docs/abnahme_D25.ps1), [abnahme_D25.md](docs/abnahme_D25.md)).
 - **Dependabot** wartet bei Versions-Updates sieben Tage (`cooldown`); Sicherheits-Updates sind ausgenommen.
 
