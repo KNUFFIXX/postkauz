@@ -7,7 +7,8 @@
 //     eingebettete Objekte und Kommentare fallen weg. Nichts wird
 //     nachgeladen (Tracking-Pixel und externe Bilder werden nur gezählt).
 //   - Versteckter Text (display:none, visibility:hidden, Schriftgröße bis
-//     2 px, Farbe wie Hintergrund auch in hsl(), Deckkraft 0, scale(0),
+//     2 px, solange kein inneres Element sie eindeutig lesbar neu setzt
+//     (fontsize.go), Farbe wie Hintergrund auch in hsl(), Deckkraft 0, scale(0),
 //     Höhe 0 mit overflow:hidden, clip/clip-path ohne Fläche, mso-hide,
 //     weit aus dem Bild geschoben, hidden-Attribut; auch über
 //     einfache Klassen-/ID-Regeln aus <style>) wird entfernt und gemeldet
@@ -29,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -88,8 +90,12 @@ type rgb struct{ r, g, b float64 }
 type ctx struct {
 	hidden bool
 	reason string
-	color  *rgb // Textfarbe (nil = Standard, schwarz)
-	bg     *rgb // Hintergrund (nil = Standard, weiß)
+	// tiny: Die geerbte Schriftgröße ist zu klein zum Lesen (tinyReason).
+	// Anders als hidden kann ein inneres Element das aufheben (A19).
+	tiny       bool
+	tinyReason string
+	color      *rgb // Textfarbe (nil = Standard, schwarz)
+	bg         *rgb // Hintergrund (nil = Standard, weiß)
 	// bgImage: Ein Hintergrundbild liegt dahinter; die Farbe des
 	// Hintergrunds ist dann unbekannt (keine Prüfung „weiß auf weiß").
 	bgImage   bool
@@ -100,7 +106,7 @@ type ctx struct {
 }
 
 type converter struct {
-	rules map[string]map[string]string // Selektor → Deklarationen (aus <style>)
+	rules map[string]decls // Selektor → Deklarationen (aus <style>)
 	out   strings.Builder
 	res   Result
 	// lineStart: out endet mit einem Zeilenumbruch (oder ist leer).
@@ -113,6 +119,9 @@ type pendingLink struct {
 	href  string
 	start int
 	text  strings.Builder
+	// tiny: Das <a> selbst ist zu klein; visible: Der Link enthält lesbaren
+	// Text oder ein Bild. Ein kleiner Link ohne beides fällt weg.
+	tiny, visible bool
 }
 
 // HTML wandelt HTML in Text um (siehe Paketbeschreibung).
@@ -123,7 +132,7 @@ func HTML(src string) Result {
 		// nichts ausgeben statt rohes HTML.
 		return Result{}
 	}
-	c := &converter{rules: map[string]map[string]string{}}
+	c := &converter{rules: map[string]decls{}}
 	c.collectStyles(doc, 0)
 	c.walk(doc, ctx{}, 0)
 	c.res.Text = tidy(Text(c.out.String()))
@@ -161,43 +170,47 @@ func attr(n *html.Node, name string) (string, bool) {
 }
 
 // declarations sammelt die Stilangaben eines Elements: passende Regeln aus
-// <style>, dann das style-Attribut (gewinnt).
-func (c *converter) declarations(n *html.Node) (map[string]string, string) {
-	decl := map[string]string{}
-	via := ""
-	tag := n.Data
+// <style>, dann das style-Attribut (gewinnt). via ist der erste passende
+// Selektor, sizeVia der, dessen font-size gilt ("" = style oder keine).
+func (c *converter) declarations(n *html.Node) (decl decls, via, sizeVia string) {
+	decl.m = map[string]string{}
+	tag := strings.ToLower(n.Data)
 	id, _ := attr(n, "id")
-	classes := strings.Fields(func() string { v, _ := attr(n, "class"); return v }())
+	class, _ := attr(n, "class")
 	apply := func(sel string) {
 		if d, ok := c.rules[sel]; ok {
-			for k, v := range d {
-				decl[k] = v
-			}
+			decl.merge(d)
 			if via == "" {
 				via = sel
+			}
+			if _, ok := d.m["font-size"]; ok {
+				sizeVia = sel
 			}
 		}
 	}
 	if len(c.rules) > 0 {
-		apply(strings.ToLower(tag))
-		for _, cl := range classes {
+		apply(tag)
+		for _, cl := range strings.Fields(class) {
 			apply("." + cl)
-			apply(strings.ToLower(tag) + "." + cl)
+			apply(tag + "." + cl)
 		}
 		if id != "" {
 			apply("#" + id)
-			apply(strings.ToLower(tag) + "#" + id)
+			apply(tag + "#" + id)
 		}
 	}
 	if st, ok := attr(n, "style"); ok {
-		for k, v := range parseDecls(st) {
-			decl[k] = v
+		own := parseDecls(st)
+		decl.merge(own)
+		if _, ok := own.m["font-size"]; ok {
+			sizeVia = ""
 		}
 	}
-	return decl, via
+	return decl, via, sizeVia
 }
 
-// hiddenBy prüft die Stilangaben auf Verstecken und liefert den Grund.
+// hiddenBy prüft die Stilangaben auf Verstecken des ganzen Teilbaums und
+// liefert den Grund. Die Schriftgröße gehört nicht dazu (tinySize, element).
 func hiddenBy(d map[string]string) string {
 	switch d["display"] {
 	case "none":
@@ -216,10 +229,6 @@ func hiddenBy(d map[string]string) string {
 				return "opacity:0"
 			}
 		}
-	}
-	// Höchstens 2 Pixel (bzw. 0,125 em, 12,5 %): unlesbar klein.
-	if v, ok := d["font-size"]; ok && tinyLength(v, 2, 0.125, 12.5) {
-		return "font-size:0"
 	}
 	if v, ok := d["transform"]; ok && scaledToZero(v) {
 		return "transform:scale(0)"
@@ -422,15 +431,26 @@ func (c *converter) element(n *html.Node, p ctx) ctx {
 		cur.hidden, cur.reason = true, "hidden attribute"
 		return cur
 	}
-	decl, via := c.declarations(n)
+	all, via, sizeVia := c.declarations(n)
+	decl := all.m
 	if r := hiddenBy(decl); r != "" {
 		if via != "" {
-			if _, inline := attr(n, "style"); !inline || hiddenBy(parseDecls(func() string { v, _ := attr(n, "style"); return v }())) == "" {
+			if _, inline := attr(n, "style"); !inline || hiddenBy(parseDecls(func() string { v, _ := attr(n, "style"); return v }()).m) == "" {
 				r += " (" + via + ")"
 			}
 		}
 		cur.hidden, cur.reason = true, r
 		return cur
+	}
+	if v, ok := decl["font-size"]; ok && tinySize(v) {
+		if !cur.tiny {
+			cur.tiny, cur.tinyReason = true, "font-size:0"
+			if sizeVia != "" {
+				cur.tinyReason += " (" + sizeVia + ")"
+			}
+		}
+	} else if cur.tiny && raisesSize(n, all) {
+		cur.tiny, cur.tinyReason = false, ""
 	}
 	// Farben: Attribute (font color, bgcolor), dann CSS.
 	if n.DataAtom == atom.Font {
@@ -479,10 +499,14 @@ func (c *converter) element(n *html.Node, p ctx) ctx {
 	return cur
 }
 
-// textHidden: Text in diesem Zustand ist unsichtbar (Farbe wie Hintergrund).
+// textHidden: Text in diesem Zustand ist unsichtbar (versteckter Bereich,
+// zu kleine Schrift, Farbe wie Hintergrund).
 func textHidden(s ctx) (bool, string) {
 	if s.hidden {
 		return true, s.reason
+	}
+	if s.tiny {
+		return true, s.tinyReason
 	}
 	if s.color != nil && !s.bgImage {
 		bg := white
@@ -547,6 +571,9 @@ func (c *converter) walk(n *html.Node, s ctx, depth int) {
 	case html.TextNode:
 		if h, why := textHidden(s); h {
 			c.hide(n.Data, why)
+			if s.tiny && !s.hidden {
+				c.edgeSpace(n.Data, s)
+			}
 			return
 		}
 		c.text(n.Data, s)
@@ -584,7 +611,9 @@ func (c *converter) walk(n *html.Node, s ctx, depth int) {
 		return
 	case atom.Li:
 		c.block()
-		c.write("- ")
+		if !cs.tiny {
+			c.write("- ")
+		}
 	case atom.Blockquote:
 		c.block()
 		cs.quote = s.quote + 1
@@ -594,7 +623,7 @@ func (c *converter) walk(n *html.Node, s ctx, depth int) {
 		cs.pre = true
 	case atom.A:
 		if href, ok := attr(n, "href"); ok {
-			c.links = append(c.links, pendingLink{href: href, start: c.out.Len()})
+			c.links = append(c.links, pendingLink{href: href, start: c.out.Len(), tiny: cs.tiny})
 			cs.inLink = true
 		}
 	}
@@ -625,21 +654,37 @@ func (c *converter) walk(n *html.Node, s ctx, depth int) {
 	}
 }
 
+// image schreibt den Alternativtext eines Bildes; s ist der Zustand am Bild
+// selbst. In zu kleiner Schrift erscheint er nur, wenn das Bild eine lesbare
+// Größe setzt (MJML: font-size:13px am <img>).
 func (c *converter) image(n *html.Node, s ctx) {
 	w, _ := attr(n, "width")
 	h, _ := attr(n, "height")
-	decl, _ := c.declarations(n)
+	all, _, _ := c.declarations(n)
+	decl := all.m
 	if (w != "" && tinyLength(w, 1, 0, 0)) || (h != "" && tinyLength(h, 1, 0, 0)) ||
 		(decl["width"] != "" && tinyLength(decl["width"], 1, 0, 0)) || (decl["height"] != "" && tinyLength(decl["height"], 1, 0, 0)) {
 		c.res.TrackingPixels++
 		return
 	}
+	c.markLinks()
 	src, _ := attr(n, "src")
 	if low := strings.ToLower(strings.TrimSpace(src)); strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") {
 		c.res.RemoteImages++
 	}
 	if alt, ok := attr(n, "alt"); ok && strings.TrimSpace(alt) != "" {
+		if s.tiny {
+			c.hide(alt, s.tinyReason)
+			return
+		}
 		c.text("[image: "+strings.TrimSpace(alt)+"]", s)
+	}
+}
+
+// markLinks vermerkt an den offenen Links lesbaren Inhalt.
+func (c *converter) markLinks() {
+	for i := range c.links {
+		c.links[i].visible = true
 	}
 }
 
@@ -648,6 +693,9 @@ func (c *converter) image(n *html.Node, s ctx) {
 func (c *converter) closeLink() {
 	l := c.links[len(c.links)-1]
 	c.links = c.links[:len(c.links)-1]
+	if l.tiny && !l.visible {
+		return // im Mailprogramm nicht zu sehen und nicht zu treffen
+	}
 	full := c.out.String()
 	text := ""
 	if l.start <= len(full) {
@@ -708,6 +756,9 @@ func (c *converter) text(s string, st ctx) {
 			if i > 0 {
 				c.newline()
 			}
+			if strings.TrimSpace(line) != "" {
+				c.markLinks()
+			}
 			c.write(line)
 		}
 		return
@@ -724,8 +775,32 @@ func (c *converter) text(s string, st ctx) {
 	if (lead || c.pendingSpace) && c.lastByte() != '\n' && c.lastByte() != ' ' {
 		c.out.WriteByte(' ')
 	}
+	c.markLinks()
 	c.write(strings.Join(words, " "))
 	c.pendingSpace = trail
+}
+
+// edgeSpace übernimmt aus einem Textstück in zu kleiner Schrift nur den
+// Leerraum am Rand (auch geschützte Leerzeichen): Er trennt die lesbaren
+// Wörter davor und danach. In <pre> bleiben die Zeilenumbrüche.
+func (c *converter) edgeSpace(s string, st ctx) {
+	ink := func(r rune) bool { return !unicode.IsSpace(r) && !Invisible(r) }
+	lead, trail := s, ""
+	if i := strings.IndexFunc(s, ink); i >= 0 {
+		j := strings.LastIndexFunc(s, ink)
+		_, size := utf8.DecodeRuneInString(s[j:])
+		lead, trail = s[:i], s[j+size:]
+	}
+	for _, edge := range []string{lead, trail} {
+		if !strings.ContainsFunc(edge, unicode.IsSpace) {
+			continue
+		}
+		if st.pre {
+			c.text(edge, st)
+		} else if c.lastByte() != '\n' {
+			c.pendingSpace = true
+		}
+	}
 }
 
 func isSpaceByte(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f' }

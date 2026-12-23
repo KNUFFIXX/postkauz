@@ -6,30 +6,78 @@ import (
 	"strings"
 )
 
+// decls sind die Stilangaben einer Stelle (style-Attribut, Regel) oder,
+// zusammengeführt, eines Elements.
+type decls struct {
+	// m: Eigenschaft → geltender Wert (die letzte Angabe zählt).
+	m map[string]string
+	// noLift: Irgendeine Angabe, auch eine später überschriebene, lässt die
+	// Schriftgröße nicht eindeutig lesbar sein: eine font-size, die
+	// legibleSize nicht erfüllt, oder font bzw. all mit beliebigem Wert. Das
+	// Element hebt dann ein geerbtes „zu klein" nie auf (raisesSize). Weil
+	// !important hier keinen Vorrang hat, darf eine überschriebene Angabe
+	// nicht vergessen werden; merge behält den Vermerk.
+	noLift bool
+}
+
+func (d *decls) merge(o decls) {
+	if d.m == nil {
+		d.m = make(map[string]string, len(o.m))
+	}
+	for k, v := range o.m {
+		d.m[k] = v
+	}
+	d.noLift = d.noLift || o.noLift
+}
+
 // parseDecls liest Deklarationen „a: b; c: d" (klein geschrieben, ohne
 // !important). Werte mit Klammern (rgb(…)) bleiben ganz.
-func parseDecls(s string) map[string]string {
-	out := map[string]string{}
+//
+// Die Kurzform font: wirkt nur versteckend (A19): Ist ihre Größe zu klein,
+// gilt an dieser Stelle font-size:0; eine lesbare Kurzform ändert nichts.
+func parseDecls(s string) decls {
+	out := decls{m: map[string]string{}}
 	for _, d := range strings.Split(s, ";") {
 		k, v, ok := strings.Cut(d, ":")
 		if !ok {
 			continue
 		}
 		k = strings.ToLower(strings.TrimSpace(k))
-		v = strings.ToLower(strings.TrimSpace(v))
-		v = strings.TrimSpace(strings.TrimSuffix(v, "!important"))
-		if k != "" {
-			out[k] = v
+		v = trimImportant(strings.ToLower(strings.TrimSpace(v)))
+		if k == "" {
+			continue
+		}
+		out.m[k] = v
+		switch k {
+		case "font-size":
+			out.noLift = out.noLift || !legibleSize(v)
+		case "font":
+			out.noLift = true
+			if fontShorthandTiny(v) {
+				out.m["font-size"] = "0"
+			}
+		case "all":
+			out.noLift = true
 		}
 	}
 	return out
+}
+
+// trimImportant trennt !important ab, auch mit Leerraum nach dem „!".
+func trimImportant(v string) string {
+	if w, ok := strings.CutSuffix(v, "important"); ok {
+		if w, ok = strings.CutSuffix(strings.TrimSpace(w), "!"); ok {
+			return strings.TrimSpace(w)
+		}
+	}
+	return v
 }
 
 // parseCSS liest einfache Regeln aus einem Stylesheet: Selektoren aus Tag,
 // #id und .klasse (auch kombiniert wie p.klein), durch Komma getrennt.
 // Alles andere (Nachfahren, Pseudoklassen, @media-Blöcke) wird übergangen.
 // Kommentare werden entfernt.
-func parseCSS(css string, rules map[string]map[string]string) {
+func parseCSS(css string, rules map[string]decls) {
 	for {
 		i := strings.Index(css, "/*")
 		if i < 0 {
@@ -61,19 +109,16 @@ func parseCSS(css string, rules map[string]map[string]string) {
 				if strings.HasPrefix(sel, "@") || strings.Contains(body, "{") {
 					continue // @media u. Ä.: übergehen
 				}
-				decls := parseDecls(body)
+				parsed := parseDecls(body)
 				for _, one := range strings.Split(sel, ",") {
 					one = strings.TrimSpace(one)
 					if !simpleSelector(one) {
 						continue
 					}
 					key := normalizeSelector(one)
-					if rules[key] == nil {
-						rules[key] = map[string]string{}
-					}
-					for k, v := range decls {
-						rules[key][k] = v
-					}
+					rule := rules[key]
+					rule.merge(parsed)
+					rules[key] = rule
 				}
 			}
 			if depth < 0 {

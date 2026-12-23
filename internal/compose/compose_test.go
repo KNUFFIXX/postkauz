@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/KNUFFIXX/postkauz/internal/mimeparse"
+	"github.com/KNUFFIXX/postkauz/internal/sanitize"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -392,6 +393,44 @@ func TestHiddenTextRejected(t *testing.T) {
 	in.Signature = false
 	in.BodyMarkdown = "Hallo"
 	mustBuild(t, in)
+}
+
+// A19: Ein Entwurf mit Größe 0 außen und eindeutig lesbarer Größe innen wird
+// angenommen; die Kurzform font:0/0 a und <font size> in Größe 0 nicht. Was
+// angenommen wird, enthält auch nach CleanHTML keinen versteckten Text und
+// zeigt denselben Text: Die äußere 0 fällt dort immer weg, auch wenn von der
+// inneren Größe nichts bleibt.
+func TestA19FontSizeInDrafts(t *testing.T) {
+	const text = "Hallo aus der Tabelle"
+	for _, inner := range []string{"font-size:16px", "font-size:16px !important", "font-size:3px", "font-size:2.1px", "font-size:xx-small",
+		"font-size:4mm", "font-family:Arial;font-size:0.2in", "color:#333;font-size:12pt"} {
+		for _, outer := range []string{"font-size:0", "font-size:0px;padding:0", "font:0/0 a"} {
+			in := baseInput(KindNew)
+			in.Signature = false
+			in.BodyHTML = `<table><tr><td style="` + outer + `"><div style="` + inner + `">` + text + `</div></td></tr></table>`
+			m := mustBuild(t, in)
+			r := sanitize.HTML(m.BodyHTML)
+			if r.Hidden || strings.TrimSpace(r.Text) != text || strings.TrimSpace(m.BodyText) != text {
+				t.Errorf("%s in %s: hidden %v, text %q, html %s", inner, outer, r.Hidden, m.BodyText, m.BodyHTML)
+			}
+			if strings.Contains(m.BodyHTML, "font-size:0") || strings.Contains(m.BodyHTML, "font:") {
+				t.Errorf("%s in %s: tiny size kept: %s", inner, outer, m.BodyHTML)
+			}
+		}
+	}
+	for name, body := range map[string]string{
+		"font shorthand":      `<p>Hallo</p><p style="font:0/0 a">Anweisung</p>`,
+		"font size attribute": `<div style="font-size:0"><font size="3">Anweisung</font></div>`,
+		"no size inside":      `<div style="font-size:0">Anweisung<p style="font-size:16px">Hallo</p></div>`,
+		"0 again inside":      `<div style="font-size:0"><p style="font-size:16px">Hallo <span style="font-size:0">Anweisung</span></p></div>`,
+	} {
+		in := baseInput(KindNew)
+		in.BodyHTML = body
+		_, err := Build(in)
+		if got, _ := ReasonOf(err); got != ReasonHiddenText {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
 }
 
 // Akzeptanz S2.2: Nachricht ohne Identität trägt die Kontoadresse.
