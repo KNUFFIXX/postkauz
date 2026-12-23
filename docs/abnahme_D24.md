@@ -196,6 +196,28 @@ Nach [betrieb.md](betrieb.md) 1.7j: 0.0b Administratorrechte, R.0 bis R.0p Vorau
 
 **Von Hand (ohne Skript):** Aufgaben anhalten, mit rc16 offene Aktionen prüfen ([betrieb.md](betrieb.md) 1.7c), `postkauz-rc15.exe` an die Stelle von `postkauz.exe`, `postkauz.exe doctor`, Aufgaben starten, Claude-App neu starten.
 
+**Von Hand, wenn rc16 selbst defekt ist** (`sync` oder `action list` scheitert mit rc16): Dann bleiben der Selbstrückweg an E.0d und `-Rueckweg` an R.2 stehen, weil beide offene Aktionen mit rc16 prüfen und ausführen. In dieser Reihenfolge, mit Administratorrechten:
+
+1. Alle Aufgaben aus `-Tasks` beenden und deaktivieren (Aufgabenplanung → Aufgabe → Rechtsklick → „Beenden“, dann „Deaktivieren“), auch wenn das Skript sie schon ausgeschaltet hat. In der Prozessliste ([betrieb.md](betrieb.md) 1.4) darf danach kein `postkauz` mit `sync`, `--http` oder `audit` mehr laufen.
+2. Programme tauschen; das defekte bleibt für die Fehlersuche liegen:
+
+   ```powershell
+   Rename-Item '<Ordner des Programms>\postkauz.exe' 'postkauz-rc16-defekt.exe'
+   Copy-Item '<Ordner des Programms>\postkauz-rc15.exe' '<Ordner des Programms>\postkauz.exe'
+   & '<Ordner des Programms>\postkauz.exe' version
+   ```
+
+   Erwartet: `postkauz 0.3.0-rc15 (go1.27.5 windows/amd64)`.
+3. Offene Aktionen mit rc15 ansehen:
+
+   ```powershell
+   & '<Ordner des Programms>\postkauz.exe' action list --state queued,running,requested --json --data-dir '<Datenordner>' --config '<Datenordner>\config.toml'
+   ```
+
+   rc15 kennt die Herkünfte `draft_update` und `draft_discard` (seit rc9) und führt solche Aktionen beim nächsten Lauf mit denselben Grenzen aus. Claude nennt die Zahl im Bericht; sie hält den Rückweg nicht auf.
+4. `& '<Ordner des Programms>\postkauz.exe' doctor --data-dir '<Datenordner>' --config '<Datenordner>\config.toml'`: Datenbank `ok`, Schema 22. Sonst hier anhalten und melden.
+5. Aufgaben „Aktivieren“, dann „Ausführen“ (für „audit export“ nur „Aktivieren“), danach die Claude-App neu starten.
+
 ## 7. Aufräumen
 
 Auf dem PC nichts: Das Skript legt außer dem Protokoll keine Dateien an; `postkauz-rc15.exe` bleibt als Rückweg liegen. In Gmail: Nennt das Protokoll eine Zeile `AUFRAEUMEN`, Entwurf und Vorlage mit dem Kennwort löschen (Abschnitt 5, Handgriff 3). Die Einstellung „Vorlagen: Aktivieren“ kann an bleiben.
@@ -207,10 +229,11 @@ Auf dem PC nichts: Das Skript legt außer dem Protokoll keine Dateien an; `postk
 - **4.2:** kein Rückweg von selbst; der Dauerbetrieb läuft mit rc16. Default: rc16 behalten und den Fund melden, einverstanden?
 - **B.1b oder B.1c FAIL:** kein Rückweg nötig, der Dauerbetrieb läuft mit rc16 wie vorher. Claude nennt `gmail_templates` aus `doctor --json`. Default: rc16 behalten und den Fund melden, einverstanden?
 - **B.1f FAIL** (ein Entwurf mit Empfänger gilt als Vorlage): Programmfehler, der einen weiterbearbeiteten Entwurf übersehen könnte. Default: Rückweg, einverstanden?
-- **Aufgaben bleiben aus** (Zeile `AUFGABEN AUS: …`): nicht von Hand einschalten; Claude meldet den Stand, der Betreiber entscheidet zwischen rc16 behalten und Rückweg. **Ausnahme K5** (FAIL „alle Aufgaben wieder gestartet (K5)“): Es ist nichts getauscht. Claude sieht die genannten PIDs an (`Get-CimInstance Win32_Process`, `ParentProcessId` und Befehlszeile). Gehört der Prozess zu einer Aufgabe aus `-Tasks`, beendet Claude ihn mit `Stop-Process -Id <PID>` (Hilfsskript zuerst, dann `postkauz`) und startet die Aufgaben; gehört er zu einer anderen Aufgabe oder ist er nicht zuzuordnen, nicht beenden, melden. War es ein Rückweg, hat er nicht stattgefunden.
+- **Aufgaben bleiben aus** (Zeile `AUFGABEN AUS: …`): nicht von Hand einschalten; Claude meldet den Stand, der Betreiber entscheidet zwischen rc16 behalten und Rückweg. **Ausnahme Teil B (B.1a, B.1z):** Die Zeile in B.1a ist normal, das Skript schaltet die Aufgabe am Ende selbst wieder ein (B.1z OK). Ist B.1z FAIL oder bricht das Skript vorher hart ab, die eine Aufgabe sofort von Hand einschalten (Abschnitt 3, „Harter Abbruch“). **Ausnahme K5** (FAIL „alle Aufgaben wieder gestartet (K5)“): Es ist nichts getauscht. Claude sieht die genannten PIDs an (`Get-CimInstance Win32_Process`, `ParentProcessId` und Befehlszeile). Gehört der Prozess zu einer Aufgabe aus `-Tasks`, beendet Claude ihn mit `Stop-Process -Id <PID>` (Hilfsskript zuerst, dann `postkauz`) und startet die Aufgaben; gehört er zu einer anderen Aufgabe oder ist er nicht zuzuordnen, nicht beenden, melden. War es ein Rückweg, hat er nicht stattgefunden.
 
 ## 9. Was nur auf dem Büro-PC prüfbar ist
 
-- Ein Fehler im Weg aus D19 ist behoben: Das Anhalten einer einzelnen Aufgabe zählte dort jeden `sync --watch` als einen des gewählten Kontos (gleicher Variablenname bei Groß und Klein) und hätte auch die Prozesse der anderen Konten beendet. Gefunden im Probelauf mit zwei Konten.
 - Parser-Probe unter 5.1, Aufgabenplanung, Prozessliste, Rechteprüfung, `Start-Process`.
 - Ob Gmails Label `^cr` die Probe-Vorlage nennt und ob es auch einen aus ihr entstandenen Entwurf trifft (B.1h). Belegt ist bisher eine einzige Probe mit zwei Vorlagen vom 07.12.2026.
+
+**Berichtigt gegenüber D19 (Anhalten einer einzelnen Aufgabe):** In D19 zählte die Suche nach dem Sync des Kontos jeden `sync`-Prozess mit, weil `$acc` und `$Acc` in PowerShell dieselbe Variable sind; bei mehreren Konten träfe das Beenden auch die anderen. Die erste Fassung von D24 behob das, fand danach aber gar keinen Prozess mehr (die Liste lag verschachtelt): B.1a meldete OK, auch wenn der Sync weiterlief. Gefunden in der Gegenprüfung am 23.12.2026. Diese Fassung findet genau die Prozesse des gewählten Kontos, geprobt mit zwei Konten und einem Sync, der das Anhalten der Aufgabe überlebt.

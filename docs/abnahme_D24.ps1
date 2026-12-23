@@ -2722,6 +2722,8 @@ function Test-AccountToken {
 # von -Exe, die das Konto $Acc syncen (-a <Konto> oder --all).
 # $have, nicht $acc: PowerShell unterscheidet Gross und Klein nicht, $acc
 # waere der Parameter $Acc (Fehler aus D19: dann zaehlte jeder sync).
+# Doppelte Klammern: Get-WatchAccounts liefert die Liste als ein Objekt
+# (return , $acc); mit einfachen laege sie verschachtelt in $have.
 function Get-OwnSync {
     param([string] $Acc)
     $list = @()
@@ -2730,7 +2732,7 @@ function Get-OwnSync {
         $toks = Split-CommandLine ([string] $p.CommandLine)
         $rest = @($toks | Select-Object -Skip 1)
         if (-not ($rest -icontains 'sync') -or ($rest -icontains 'request')) { continue }
-        $have = @(Get-WatchAccounts $toks)
+        $have = @((Get-WatchAccounts $toks))
         if ($have -contains '*' -or $have -icontains $Acc) { $list += $p }
     }
     return $list
