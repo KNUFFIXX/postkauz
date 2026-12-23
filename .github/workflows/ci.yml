@@ -15,7 +15,9 @@ permissions:
 
 env:
   CGO_ENABLED: "0"
-  GOTOOLCHAIN: local   # ADR-008: Toolchain ausdrücklich installieren, nie still nachladen
+  # ADR-008: Toolchain ausdrücklich installieren, nie still nachladen. Welche, steht
+  # nur in go.mod (toolchain-Zeile); toolchain-check belegt sie in jedem Job (A18).
+  GOTOOLCHAIN: local
 
 jobs:
   test:
@@ -23,8 +25,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
+        env:
+          GOTOOLCHAIN: auto   # nur hier: sonst übergeht setup-go die toolchain-Zeile (ADR-008 Nachtrag)
         with:
-          go-version: "1.27.x"
+          go-version-file: go.mod
+      - name: toolchain as in go.mod
+        run: make toolchain-check
       - name: gofmt
         run: |
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
@@ -55,8 +61,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
+        env:
+          GOTOOLCHAIN: auto   # nur hier: sonst übergeht setup-go die toolchain-Zeile (ADR-008 Nachtrag)
         with:
-          go-version: "1.27.x"
+          go-version-file: go.mod
+      - name: toolchain as in go.mod
+        run: make toolchain-check
       - name: go test -race
         shell: bash
         run: |
@@ -76,8 +86,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
+        env:
+          GOTOOLCHAIN: auto   # nur hier: sonst übergeht setup-go die toolchain-Zeile (ADR-008 Nachtrag)
         with:
-          go-version: "1.27.x"
+          go-version-file: go.mod
+      - name: toolchain as in go.mod
+        run: make toolchain-check
       - name: govulncheck
         run: make vuln
 
@@ -91,8 +105,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
+        env:
+          GOTOOLCHAIN: auto   # nur hier: sonst übergeht setup-go die toolchain-Zeile (ADR-008 Nachtrag)
         with:
-          go-version: "1.27.x"
+          go-version-file: go.mod
+      - name: toolchain as in go.mod
+        run: make toolchain-check
       - name: golangci-lint
         run: make lint
 
@@ -109,8 +127,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
+        env:
+          GOTOOLCHAIN: auto   # nur hier: sonst übergeht setup-go die toolchain-Zeile (ADR-008 Nachtrag)
         with:
-          go-version: "1.27.x"
+          go-version-file: go.mod
+      - name: toolchain as in go.mod
+        run: make toolchain-check
       - name: build ${{ matrix.goos }}/${{ matrix.goarch }}
         env:
           GOOS: ${{ matrix.goos }}
