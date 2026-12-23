@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"net"
 	"regexp"
@@ -402,7 +403,7 @@ func encodeMUTF7(s string) string {
 		}
 		var raw []byte
 		for _, u := range utf16.Encode(run) {
-			raw = append(raw, byte(u>>8), byte(u))
+			raw = binary.BigEndian.AppendUint16(raw, u)
 		}
 		out.WriteString("&" + mutf7.EncodeToString(raw) + "-")
 		run = run[:0]

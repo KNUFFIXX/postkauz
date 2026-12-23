@@ -224,7 +224,7 @@ func (s *Server) Serve(c net.Conn) {
 			}
 			continue
 		}
-		ok := true
+		var ok bool
 		switch verb {
 		case "CAPABILITY":
 			ok = send(tag, "* CAPABILITY "+st.Caps+"\r\n{tag} OK done\r\n")

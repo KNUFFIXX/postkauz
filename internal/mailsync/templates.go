@@ -226,8 +226,8 @@ type templateWatch struct {
 func (w *templateWatch) kick(ctx context.Context) {
 	if w.done != nil {
 		select {
-		case <-w.done:
-			w.done = nil
+		case err := <-w.done:
+			w.finish(err)
 		default:
 			return
 		}
@@ -248,6 +248,15 @@ func (w *templateWatch) kick(ctx context.Context) {
 // wait wartet auf eine laufende Abfrage (vorher deren Kontext beenden).
 func (w *templateWatch) wait() {
 	if w.done != nil {
-		<-w.done
+		w.finish(<-w.done)
+	}
+}
+
+// finish nimmt das Ende einer Abfrage entgegen; err ist nur nach einer Panic
+// gesetzt (run meldet alles andere selbst).
+func (w *templateWatch) finish(err error) {
+	w.done = nil
+	if err != nil {
+		w.pass.warn("Gmail templates: query ended unexpectedly", err)
 	}
 }
