@@ -22,7 +22,7 @@ const (
 	a19Link = "https://portal.example.org/anmeldung"
 	a19HTML = `<html><body><table width="100%"><tr><td style="font-size:0px;padding:20px 0;"> ` +
 		`<div style="font-family:Ubuntu, 'Helvetica Neue', Arial;font-size:16px;line-height:24px;">` + a19Text + `</div> ` +
-		`<a href="` + a19Link + `" style="background:#5865f2;color:#ffffff;font-size:15px;">Anmeldung öffnen</a></td></tr></table></body></html>`
+		`<a href="` + a19Link + `" style="background:#2a7d4f;color:#ffffff;font-size:15px;">Anmeldung öffnen</a></td></tr></table></body></html>`
 	a19Plain = a19Text + "\r\nAnmeldung öffnen: " + a19Link
 )
 
@@ -146,12 +146,23 @@ func TestA19BumpInPackages(t *testing.T) {
 	}
 	hidden := e.count(t, `SELECT count(*) FROM bodies WHERE hidden_text = 1`)
 	foreign := e.count(t, `SELECT count(*) FROM messages WHERE account_id = ?`, other)
-	n, err := e.st.BumpCleanVersion(ctx, e.acct, 3, 5)
-	if err != nil || int(n) != total-hidden-foreign {
-		t.Fatalf("raised %d, %v; want %d", n, err, total-hidden-foreign)
+	// Scheitert die letzte Zeile, bleibt das erste Paket gehoben; ohne
+	// Paketgrenze nähme die eine Transaktion alles zurück.
+	raised := func() int { return e.count(t, `SELECT count(*) FROM bodies WHERE clean_version = 5`) }
+	if err := e.st.ExecForTest(fmt.Sprintf(`CREATE TRIGGER a19_stop BEFORE UPDATE ON bodies WHEN OLD.message_id = %d
+		BEGIN SELECT RAISE(ABORT, 'stop'); END`, total)); err != nil {
+		t.Fatal(err)
 	}
-	if got := e.count(t, `SELECT count(*) FROM bodies WHERE clean_version = 5`); got != int(n) {
-		t.Fatalf("%d rows raised, reported %d", got, n)
+	first, err := e.st.BumpCleanVersion(ctx, e.acct, 3, 5)
+	if err == nil || first != store.BumpPackage || raised() != store.BumpPackage {
+		t.Fatalf("stopped in the second package: reported %d, raised %d, %v; want %d", first, raised(), err, store.BumpPackage)
+	}
+	if err := e.st.ExecForTest(`DROP TRIGGER a19_stop`); err != nil {
+		t.Fatal(err)
+	}
+	n, err := e.st.BumpCleanVersion(ctx, e.acct, 3, 5)
+	if err != nil || int(first+n) != total-hidden-foreign || raised() != int(first+n) {
+		t.Fatalf("raised %d after %d, %d rows, %v; want %d", n, first, raised(), err, total-hidden-foreign)
 	}
 	if n, err := e.st.BumpCleanVersion(ctx, e.acct, 3, 5); err != nil || n != 0 {
 		t.Fatalf("second call: %d, %v", n, err)
@@ -195,4 +206,18 @@ func TestA19SyncOutput(t *testing.T) {
 	}
 	check("after the lock", 1, false)
 	check("last", 0, false)
+}
+
+// sync --watch: cleaned summiert sich über die Runden, cleanup_deferred
+// zeigt den Stand nach der letzten.
+func TestA19AddRound(t *testing.T) {
+	var out ops.SyncOutput
+	addRound(&out, &ops.SyncOutput{Cleaned: 5, CleanupDeferred: true})
+	if out.Cleaned != 5 || !out.CleanupDeferred {
+		t.Fatalf("first round: %+v", out)
+	}
+	addRound(&out, &ops.SyncOutput{Cleaned: 2})
+	if out.Cleaned != 7 || out.CleanupDeferred {
+		t.Fatalf("second round: %+v", out)
+	}
 }

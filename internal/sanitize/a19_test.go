@@ -23,9 +23,9 @@ p { display:block;margin:13px 0; } @media only screen and (min-width:480px) { .m
   <table border="0" width="100%"><tbody>
    <tr><td align="center" style="font-size:0px;padding:10px 25px;"><img alt="Beispieldienst" src="https://bilder.example.net/logo.png" style="border:0;display:block;height:auto;width:100%;font-size:13px;" width="150"></td></tr>
    <tr><td align="left" style="font-size:0px;padding:10px 25px;word-break:break-word;">
-    <div style="font-family:Whitney, 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:24px;text-align:left;color:#737f8d;">Hallo Demo, bitte die neue Anmeldung bestätigen.</div></td></tr>
-   <tr><td align="center" style="font-size:0px;padding:15px 25px;"><table><tr><td bgcolor="#5865f2" style="border:none;border-radius:3px;" valign="middle">
-    <a href="https://portal.example.org/anmeldung" style="display:inline-block;background:#5865f2;color:white;font-family:Helvetica, Arial;font-size:15px;font-weight:normal;line-height:120%;padding:15px 19px;" target="_blank"> Anmeldung bestätigen </a></td></tr></table></td></tr>
+    <div style="font-family:Ubuntu, 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:24px;text-align:left;color:#737f8d;">Hallo Demo, bitte die neue Anmeldung bestätigen.</div></td></tr>
+   <tr><td align="center" style="font-size:0px;padding:15px 25px;"><table><tr><td bgcolor="#2a7d4f" style="border:none;border-radius:3px;" valign="middle">
+    <a href="https://portal.example.org/anmeldung" style="display:inline-block;background:#2a7d4f;color:white;font-family:Helvetica, Arial;font-size:15px;font-weight:normal;line-height:120%;padding:15px 19px;" target="_blank"> Anmeldung bestätigen </a></td></tr></table></td></tr>
   </tbody></table>
  </div>
 </td></tr></tbody></table></div></body></html>`
@@ -256,11 +256,15 @@ func TestA19Reasons(t *testing.T) {
 // (docs/sicherheit.md Abschnitt 7).
 func TestA19KnownLimits(t *testing.T) {
 	inner := `<p style="font-size:16px">` + secret + `</p>`
+	level := func(s string) string { return `<div style="font-size:16px">` + s + `</div>` }
 	cases := map[string]string{
 		"nested selector": `<style>div p{font-size:0 !important}</style>` + outer0(inner),
 		"@media":          `<style>@media all{p{font-size:0 !important}}</style>` + outer0(inner),
 		"13% of 13%": outer0(`<div style="font-size:16px"><span style="font-size:13%"><span style="font-size:13%">` + secret +
 			`</span></span></div>`),
+		"rem at html 1px, legible level":    `<style>html{font-size:1px}</style>` + outer0(level(`<p style="font-size:1rem">`+secret+`</p>`)),
+		"invalid last size":                 outer0(level(`<p style="font-size:0;font-size:foo">` + secret + `</p>`)),
+		"class order instead of rule order": `<style>.a{font-size:16px}.b{font-size:0}</style>` + outer0(level(`<p class="b a">`+secret+`</p>`)),
 	}
 	for name, src := range cases {
 		if r := HTML(src); !strings.Contains(r.Text, secret) || r.Hidden {

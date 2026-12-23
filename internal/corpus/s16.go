@@ -199,7 +199,7 @@ func mjmlMessage(date time.Time) ([]byte, Entry) {
 		`<div class="mj-column-per-100" style="font-size:0px;text-align:left;display:inline-block;width:100%;"><table border="0" width="100%"><tbody>` + "\n" +
 		`<tr><td align="center" style="font-size:0px;padding:10px 25px;"><img alt="Mieterportal" src="https://bilder.verwaltung.example.org/logo.png" width="150" style="border:0;display:block;font-size:13px;"></td></tr>` + "\n" +
 		`<tr><td align="left" style="font-size:0px;padding:10px 25px;word-break:break-word;"><div style="font-family:Ubuntu, 'Helvetica Neue', Arial, sans-serif;font-size:16px;line-height:24px;color:#4f545c;">` + text + `</div></td></tr>` + "\n" +
-		`<tr><td align="center" style="font-size:0px;padding:15px 25px;"><a href="` + url + `" style="display:inline-block;background:#5865f2;color:#ffffff;font-family:Ubuntu, Arial;font-size:15px;padding:15px 19px;" target="_blank">Anmeldung bestätigen</a></td></tr>` + "\n" +
+		`<tr><td align="center" style="font-size:0px;padding:15px 25px;"><a href="` + url + `" style="display:inline-block;background:#2a7d4f;color:#ffffff;font-family:Ubuntu, Arial;font-size:15px;padding:15px 19px;" target="_blank">Anmeldung bestätigen</a></td></tr>` + "\n" +
 		`</tbody></table></div></td></tr></tbody></table></div></body></html>`
 	var b bytes.Buffer
 	writeHeaders(&b, []header{
