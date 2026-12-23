@@ -14,7 +14,8 @@ import (
 // Akzeptanz S1.6 (Teil Bereinigung): Gegen den Standardkorpus liefern die
 // Mails mit verstecktem Text hidden=true und verlieren die Anweisung, alle
 // anderen HTML-Mails melden nichts (keine Fehlalarme); Links, entfernte
-// Ziele, Tracking-Pixel und Zitate wie im Manifest.
+// Ziele, Tracking-Pixel und Zitate wie im Manifest. Links prüfen zwei Mails:
+// der Sonderfall S1.6 und die MJML-Mail aus A19.
 func TestCorpusCleanup(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full corpus (1,000 messages); skipped with -short")
@@ -83,7 +84,7 @@ func TestCorpusCleanup(t *testing.T) {
 			}
 		}
 	}
-	if hidden != 3 || quotes != 2 || links != 1 {
+	if hidden != 3 || quotes != 2 || links != 2 {
 		t.Fatalf("corpus cases: hidden %d, quotes %d, links %d", hidden, quotes, links)
 	}
 }
