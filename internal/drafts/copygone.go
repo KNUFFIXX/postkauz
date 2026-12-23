@@ -160,7 +160,7 @@ func (s *Service) goneChecks(x *store.DraftTx, d *store.Draft, expect string, no
 	// Bearbeitet der Mensch den Entwurf im Mailprogramm unter neuer
 	// Message-ID weiter, liegt dort eine nach der Ablage datierte
 	// Fassung; dann bleibt der Entwurf offen.
-	if edited, err := editedInDrafts(x, *d); err != nil {
+	if edited, err := editedInDrafts(x, *d, now); err != nil {
 		return err
 	} else if edited > 0 {
 		return changed(d.ID)
@@ -179,7 +179,10 @@ func (s *Service) goneChecks(x *store.DraftTx, d *store.Draft, expect string, no
 // A12 Teil 1: die gemeinsame Prüfung für den Stand der Serverkopie
 // (checkCopy), Discard, „Kopie weg“ und „ersetzt“; geliefert wird die
 // lokale ID der gefundenen Fassung (die jüngste), 0 = keine.
-func editedInDrafts(x *store.DraftTx, d store.Draft) (int64, error) {
+//
+// A16 Teil 3 (d): Bei neuen Mails zählt eine bekannte Gmail-Vorlage (Stand
+// now, höchstens store.TemplateMaxAge alt) nicht als Fassung.
+func editedInDrafts(x *store.DraftTx, d store.Draft, now time.Time) (int64, error) {
 	after := lastPushAt(d)
 	if threadKinds[d.Kind] && d.InReplyToMsg > 0 {
 		return x.EditedReplyInDrafts(d.AccountID, d.InReplyToMsg, after)
@@ -191,7 +194,7 @@ func editedInDrafts(x *store.DraftTx, d store.Draft) (int64, error) {
 	if subj == "" {
 		return 0, nil
 	}
-	subjects, err := x.NewMailSubjectsInDrafts(d.AccountID, after)
+	subjects, err := x.NewMailSubjectsInDrafts(d.AccountID, after, now)
 	if err != nil {
 		return 0, err
 	}

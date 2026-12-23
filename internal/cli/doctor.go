@@ -209,6 +209,25 @@ type DoctorAccount struct {
 	// da“ entstanden; die Suche zeigt solche Mails doppelt). Nicht
 	// zusammengeführt; nur die Zahl.
 	DuplicateGroups int `json:"duplicate_groups"`
+	// GmailTemplates (A16): Stand der Vorlagen-Abfrage, nur bei Gmail-Konten.
+	GmailTemplates *DoctorGmailTemplates `json:"gmail_templates,omitempty"`
+}
+
+// DoctorGmailTemplates ist der Stand der Gmail-Vorlagen eines Kontos (A16,
+// ADR-011).
+type DoctorGmailTemplates struct {
+	// LastAttempt, LastSuccess (RFC 3339, UTC); fehlen vor dem ersten Mal.
+	LastAttempt string `json:"last_attempt,omitempty"`
+	LastSuccess string `json:"last_success,omitempty"`
+	// Result: ok, Fehlergrund, skipped_<Grund> oder never (noch nie gefragt).
+	Result string `json:"result"`
+	// ServerHits: Treffer am Server bei der letzten gelungenen Abfrage;
+	// Templates: Nachrichten, die jetzt als Vorlage gelten; EmptiedLeft:
+	// frühere Vorlagen, die der Server nicht mehr nennt, obwohl sie noch im
+	// Entwürfe-Ordner liegen.
+	ServerHits  int `json:"server_hits"`
+	Templates   int `json:"templates"`
+	EmptiedLeft int `json:"emptied_left,omitempty"`
 }
 
 // DoctorTokenRefresh ist der letzte Refresh-Versuch eines OAuth2-Kontos:
@@ -551,6 +570,39 @@ func doctorA13Counts(ctx context.Context, db *store.SQLite, acc store.AccountRef
 		}
 		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: no stored result of the server check (%s); run: %s account test %s",
 			acc.Name, guess, brand.Name, acc.Name))
+	}
+	if gmail {
+		doctorTemplates(ctx, db, acc, da, rep)
+	}
+}
+
+// doctorTemplates meldet den Stand der Gmail-Vorlagen (A16 Teil 3 (f)).
+// Fehler und Auffälligkeiten sind Hinweise, sie ändern den Exit-Code nicht.
+func doctorTemplates(ctx context.Context, db *store.SQLite, acc store.AccountRef, da *DoctorAccount, rep *DoctorReport) {
+	st, err := db.TemplateStatusOf(ctx, acc.ID, time.Now())
+	if err != nil {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: Gmail templates: %v", acc.Name, err))
+		return
+	}
+	at := func(ms int64) string {
+		if ms == 0 {
+			return ""
+		}
+		return timefmt.Format(time.UnixMilli(ms).UTC(), time.RFC3339)
+	}
+	t := &DoctorGmailTemplates{LastAttempt: at(st.LastAttempt), LastSuccess: at(st.LastSuccess), Result: st.Result,
+		ServerHits: st.Hits, Templates: st.Current, EmptiedLeft: st.EmptiedLeft}
+	da.GmailTemplates = t
+	switch {
+	case t.Result == "":
+		t.Result = "never"
+	case t.Result != store.TemplateResultOK && !strings.HasPrefix(t.Result, store.TemplateSkipPrefix):
+		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: the last query for Gmail templates failed (%s); the last known templates "+
+			"count for %d hours after the last success, then none", acc.Name, t.Result, int(store.TemplateMaxAge.Hours())))
+	}
+	if t.EmptiedLeft > 0 {
+		rep.Notes = append(rep.Notes, fmt.Sprintf("account %s: Gmail names no templates any more, but %s still in the Drafts folder; "+
+			"Google may have changed the undocumented label ^cr", acc.Name, plural(t.EmptiedLeft, "earlier template is", "earlier templates are")))
 	}
 }
 
@@ -940,6 +992,10 @@ func printDoctor(w io.Writer, r DoctorReport) {
 			if a.IncompleteAnswersAt != nil {
 				fmt.Fprintf(w, "    incomplete server answers: %d (last: %d on %s)\n", a.IncompleteAnswers, a.IncompleteAnswersLast,
 					timefmt.UTCText(*a.IncompleteAnswersAt))
+			}
+			if t := a.GmailTemplates; t != nil {
+				fmt.Fprintf(w, "    Gmail templates: %d (server hits: %d), last result %s, last attempt %s, last success %s\n",
+					t.Templates, t.ServerHits, t.Result, orDash(t.LastAttempt), orDash(t.LastSuccess))
 			}
 		}
 	}

@@ -391,6 +391,46 @@ func Dial(ctx context.Context, cfg Config) (*Client, error) {
 	return dial(ctx, ctx, cfg)
 }
 
+// openConn baut die Verbindung bis einschließlich TLS auf (TCP mit
+// Keepalive; bei TLSImplicit samt Handschlag, sonst die rohe Verbindung),
+// alles innerhalb von cfg.DialTimeout. Benutzt von dial und von der
+// Vorlagen-Abfrage (gmailtemplates.go, ADR-011). Klartext und unbestätigte
+// Zertifikate nur für Testserver auf localhost.
+func openConn(ctx context.Context, cfg Config) (net.Conn, *tls.Config, error) {
+	if cfg.DialTimeout <= 0 {
+		cfg.DialTimeout = DefaultDialTimeout
+	}
+	if (cfg.TLS == TLSNone || cfg.InsecureTestServer) && !isLoopback(cfg.Host) {
+		return nil, nil, fmt.Errorf("imapx: plain text or unverified TLS is only allowed for localhost test servers")
+	}
+	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
+	dialer := &net.Dialer{
+		Timeout:         cfg.DialTimeout,
+		KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 60 * time.Second, Interval: 15 * time.Second, Count: 4},
+	}
+	dctx, cancel := context.WithTimeout(ctx, cfg.DialTimeout)
+	defer cancel()
+	dialFn := dialer.DialContext
+	if cfg.dialContext != nil {
+		dialFn = cfg.dialContext
+	}
+	raw, err := dialFn(dctx, "tcp", addr)
+	if err != nil {
+		return nil, nil, connErr(err)
+	}
+	tlsCfg := &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12, NextProtos: []string{"imap"},
+		InsecureSkipVerify: cfg.InsecureTestServer} //nolint:gosec // nur localhost-Testserver, oben geprüft
+	if cfg.TLS != TLSImplicit {
+		return raw, tlsCfg, nil
+	}
+	tc := tls.Client(raw, tlsCfg)
+	if err := tc.HandshakeContext(dctx); err != nil {
+		_ = raw.Close()
+		return nil, nil, connErr(fmt.Errorf("TLS handshake: %w", err))
+	}
+	return tc, tlsCfg, nil
+}
+
 // dial trennt den Kontext des Verbindungsaufbaus (dialCtx) von dem der
 // Lebensdauer (lifeCtx); Session hält Verbindungen über einzelne Aufrufe
 // hinaus.
@@ -411,39 +451,14 @@ func dial(dialCtx, lifeCtx context.Context, cfg Config) (*Client, error) {
 	if cfg.MaxMessageBytes <= 0 {
 		cfg.MaxMessageBytes = DefaultMaxMessageBytes
 	}
-	if (cfg.TLS == TLSNone || cfg.InsecureTestServer) && !isLoopback(cfg.Host) {
-		return nil, fmt.Errorf("imapx: plain text or unverified TLS is only allowed for localhost test servers")
-	}
-	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-	dialer := &net.Dialer{
-		Timeout:         cfg.DialTimeout,
-		KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 60 * time.Second, Interval: 15 * time.Second, Count: 4},
-	}
-	dctx, cancel := context.WithTimeout(ctx, cfg.DialTimeout)
-	defer cancel()
-	dialFn := dialer.DialContext
-	if cfg.dialContext != nil {
-		dialFn = cfg.dialContext
-	}
-	raw, err := dialFn(dctx, "tcp", addr)
+	conn, tlsCfg, err := openConn(ctx, cfg)
 	if err != nil {
-		return nil, connErr(err)
+		return nil, err
 	}
-	tlsCfg := &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12, NextProtos: []string{"imap"},
-		InsecureSkipVerify: cfg.InsecureTestServer} //nolint:gosec // nur localhost-Testserver, oben geprüft
 	cl := &Client{timeout: cfg.CommandTimeout, maxDur: cfg.CommandMaxDuration, maxMsg: cfg.MaxMessageBytes, changed: make(chan struct{}, 1)}
 	opts := &imapclient.Options{WordDecoder: WordDecoder(), TLSConfig: tlsCfg,
 		UnilateralDataHandler: cl.unilateralHandler()}
 
-	var conn net.Conn = raw
-	if cfg.TLS == TLSImplicit {
-		tc := tls.Client(raw, tlsCfg)
-		if err := tc.HandshakeContext(dctx); err != nil {
-			_ = raw.Close()
-			return nil, connErr(fmt.Errorf("TLS handshake: %w", err))
-		}
-		conn = tc
-	}
 	cl.act = &activityConn{Conn: conn}
 	conn = cl.act
 

@@ -187,7 +187,7 @@ func (s *Service) Supersede(ctx context.Context, r SupersedeRequest) (SupersedeR
 		}
 		// A12 Teil 1 (b): Stand mit Weiterbearbeitung und Umzug, nur zur
 		// Entscheidung.
-		if err := liveCopyCheck(x, old); err != nil {
+		if err := liveCopyCheck(x, old, now); err != nil {
 			return err
 		}
 		cs, err := ownCopiesFor(x, old)

@@ -210,7 +210,7 @@ func renderSearch(w io.Writer, out any) error {
 			if len(h.Tags) > 0 {
 				subject += " [" + strings.Join(h.Tags, ", ") + "]"
 			}
-			subject += stateMarks(h.Roles, h.ScheduledFor)
+			subject += stateMarks(h.Roles, h.ScheduledFor, h.Template)
 			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\n", h.ID, date, cut(h.From, 40), subject)
 		}
 		_ = tw.Flush()
@@ -236,11 +236,15 @@ func orDash(s string) string {
 // stateMarks sind die Marken der Textausgabe von search und thread (A10
 // Teil 3): „[draft]“, wenn die Nachricht in einem Entwürfe-Ordner liegt,
 // „[scheduled <Termin>]“ bei einer im Mailprogramm geplanten Nachricht
-// (nicht gesendet; Termin in Ortszeit).
-func stateMarks(roles []string, scheduledFor string) string {
+// (nicht gesendet; Termin in Ortszeit), „[template]“ statt „[draft]“ bei
+// einer Gmail-Vorlage (A16).
+func stateMarks(roles []string, scheduledFor string, template bool) string {
 	var out string
+	if template {
+		out = " [template]"
+	}
 	for _, r := range roles {
-		if r == "drafts" {
+		if r == "drafts" && !template {
 			out += " [draft]"
 			break
 		}

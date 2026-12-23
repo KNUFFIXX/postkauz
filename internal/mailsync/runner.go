@@ -54,6 +54,9 @@ type Runner struct {
 	// Requests führt angeforderte Syncs aus (Job sync, T2;
 	// ops.NewSyncJobs); nil = keine.
 	Requests SyncJobRunner
+	// queryTemplates ersetzt die Abfrage der Gmail-Vorlagen (Tests); nil =
+	// am Server (templates.go).
+	queryTemplates templateQueryFunc
 }
 
 // draftsMailbox wählt den Entwürfe-Ordner (A5.1): Konto
@@ -181,11 +184,27 @@ func (r *Runner) Sync(ctx context.Context, a store.Account, cred provider.Creden
 			// Ein einmaliger Lauf erledigt die angeforderten Syncs, die er
 			// abdeckt (T2).
 			eng.settleRequests(ctx, so.Mailboxes, runStart)
+			// Gmail-Vorlagen (A16) nach jedem ganzen Lauf; der Ausgang ändert
+			// das Ergebnis des Syncs nicht.
+			if len(so.Mailboxes) == 0 {
+				p := r.templates(a, cred, log)
+				if box, ok, err := p.target(ctx); err != nil {
+					p.warn("Gmail templates: state not readable", err)
+				} else if ok {
+					p.run(ctx, box)
+				}
+			}
 		}
 		fill(&out, rep)
 		out.DurationMS = time.Since(start).Milliseconds()
 		return out, err
 	}
+	// Gmail-Vorlagen (A16) im Dauerbetrieb nebenläufig. Endet Watch, wird
+	// eine laufende Abfrage abgebrochen und abgewartet, solange die
+	// Kontosperre noch gehalten ist.
+	tctx, stopTemplates := context.WithCancel(ctx)
+	tw := &templateWatch{pass: r.templates(a, cred, log)}
+	defer func() { stopTemplates(); tw.wait() }()
 	err = eng.Watch(ctx, WatchOptions{Options: so, Interval: o.Interval, FullCheckInterval: o.FullCheckInterval, JobsInterval: o.JobsInterval,
 		// Tote Starts, die beim Holen der Sperre noch jünger als
 		// store.DeadStartAge waren, später erneut prüfen (T2 Punkt 7); den
@@ -195,6 +214,7 @@ func (r *Runner) Sync(ctx context.Context, a store.Account, cred provider.Creden
 				r.closeDeadStarts(ctx, a, o.AuditID)
 			}
 		},
+		AfterFullRound: func() { tw.kick(tctx) },
 		// Fortschritt der Ablage meldet die Engine selbst (Event drafts).
 		OnDrafts:  func(d ops.SyncDrafts, _ error) { addDrafts(&out, &d) },
 		OnActions: func(x ops.SyncActions, _ error) { addActions(&out, &x) },

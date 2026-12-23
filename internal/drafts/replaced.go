@@ -227,7 +227,7 @@ func (s *Service) Replaced(ctx context.Context, id, replyID int64, expect string
 		} else if cc.State != RemoteMissing {
 			return changed(d.ID)
 		}
-		if edited, err := editedInDrafts(x, d); err != nil {
+		if edited, err := editedInDrafts(x, d, now); err != nil {
 			return err
 		} else if edited > 0 {
 			return changed(d.ID) // in Gmail unter neuer Message-ID weiterbearbeitet

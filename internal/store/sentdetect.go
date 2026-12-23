@@ -676,7 +676,9 @@ func (s *SQLite) DraftSentBy(ctx context.Context, draftID int64, closedAt time.T
 // neuen Mails, die der Mensch im Mailprogramm weiterbearbeitet. Gelesen
 // über den Index messages_account_date; die Menge ist klein (Entwürfe).
 // A12 Teil 1: mit der lokalen ID je Nachricht, die jüngste zuerst.
-func (x *DraftTx) NewMailSubjectsInDrafts(accountID int64, after time.Time) ([]DraftSubject, error) {
+// A16 Teil 3 (d): bekannte Gmail-Vorlagen (Stand now) zählen nicht; ist
+// nichts darüber bekannt, zählt die Nachricht wie ein Entwurf.
+func (x *DraftTx) NewMailSubjectsInDrafts(accountID int64, after, now time.Time) ([]DraftSubject, error) {
 	rows, err := x.tx.QueryContext(x.ctx, `SELECT m.id, COALESCE(m.subject, '') FROM messages m WHERE m.account_id = ?
 		AND COALESCE(m.date_header, m.internal_date, 0) > ?
 		AND trim(COALESCE(m.in_reply_to, ''), `+trimIDChars+`) = ''
@@ -684,8 +686,9 @@ func (x *DraftTx) NewMailSubjectsInDrafts(accountID int64, after time.Time) ([]D
 			WHERE dl.message_id = m.id AND (dl.flag_draft = 1 OR db.role = 'drafts'
 				OR db.id IN (SELECT remote_mailbox_id FROM drafts WHERE account_id = m.account_id AND remote_mailbox_id IS NOT NULL)))
 		AND NOT EXISTS (SELECT 1 FROM drafts od WHERE od.account_id = m.account_id AND od.message_id_header = m.message_id_header)
+		AND NOT `+templateSQL+`
 		ORDER BY COALESCE(m.date_header, m.internal_date, 0) DESC, m.id DESC`,
-		accountID, after.UnixMilli())
+		accountID, after.UnixMilli(), templateSince(now))
 	if err != nil {
 		return nil, err
 	}

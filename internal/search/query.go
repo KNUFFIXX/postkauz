@@ -229,10 +229,12 @@ func operator(key, val string, quoted, neg bool, loc *time.Location) (*Term, *Fi
 			"(a photo inline or attached; also has:photos, has:image, has:images)")
 	case "is":
 		canon := map[string]string{"unread": "unread", "read": "read", "seen": "read", "flagged": "flagged",
-			"starred": "flagged", "answered": "answered", "draft": "draft", "scheduled": "scheduled"}[lv]
+			"starred": "flagged", "answered": "answered", "draft": "draft", "scheduled": "scheduled",
+			"template": "template"}[lv]
 		if canon == "" {
 			return nil, nil, qerr("is: not a supported value; use is:unread, is:read, is:flagged, is:answered, is:draft " +
-				"(flag \\Draft or in a Drafts folder) or is:scheduled (scheduled in the mail client, not sent yet); for sent mail use in:sent")
+				"(flag \\Draft or in a Drafts folder, without known Gmail templates), is:template (Gmail template) " +
+				"or is:scheduled (scheduled in the mail client, not sent yet); for sent mail use in:sent")
 		}
 		return nil, &Filter{Kind: "is", Value: canon, Negated: neg}, nil
 	case "in", "mailbox":

@@ -91,7 +91,12 @@ const photoNote = "Photos from phone apps often come inline, not as an attachmen
 // Teil 3): geplant ist nicht gesendet; gesendet ist, was die Rolle sent
 // trägt.
 const scheduledNote = "A message with scheduled_for is scheduled in the mail client and not sent yet; sent is what carries the role sent " +
-	"(roles; in:sent)."
+	"(roles; in:sent). A message with template=true is a Gmail template, not a draft."
+
+// templateNote ergänzt mail_search (A16 Teil 3 (e)): die Vorlage als
+// Baustein.
+const templateNote = "To use a Gmail template: find it with is:template, read its text with mail_get_message and create your own draft with " +
+	"mail_create_draft; the template itself stays untouched. is:draft leaves known templates out, in:drafts shows them."
 
 // Budgets für Agenten (docs/mcp.md, Grundsatz 7).
 const (
@@ -108,10 +113,10 @@ var tools = []toolBinding{
 			"Without account: the only configured account."},
 	{tool: "mail_search", op: "messages.search", title: "Search mail", mail: true, maxInt: map[string]int{"limit": searchMaxLimit},
 		desc: "Search the local mail archive. Query language: words (German word forms and parts of compound words are found), " +
-			"\"exact phrases\", -exclusions, from:, to:, subject:, has:attachment, has:photo, is:unread|read|flagged|answered|draft|scheduled, " +
+			"\"exact phrases\", -exclusions, from:, to:, subject:, has:attachment, has:photo, is:unread|read|flagged|answered|draft|scheduled|template, " +
 			"in:<mailbox or role>, thread:<id>, after:YYYY-MM-DD, before:YYYY-MM-DD; all parts must match (no OR). Returns headers and a " +
 			"short snippet per hit, never full bodies; use mail_get_message for the text. Page with cursor/next_cursor (limit at most 100). " +
-			photoNote + " " + scheduledNote},
+			photoNote + " " + scheduledNote + " " + templateNote},
 	{tool: "mail_get_message", op: "messages.get", title: "Read a message", mail: true,
 		defaults: map[string]any{"strip_quotes": true, "max_chars": ops.DefaultMaxChars},
 		desc: "Read one message by local id (from mail_search) or Message-ID: headers, sender checks (spf/dkim/dmarc), cleaned text " +

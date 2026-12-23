@@ -58,6 +58,10 @@ type WatchOptions struct {
 	// des Kontos ab, die beim Holen der Sperre noch zu jung waren
 	// (store.DeadStartAge); ein sync --watch hält die Sperre stundenlang.
 	BeforeFullRound func(ctx context.Context)
+	// AfterFullRound läuft nach jedem fehlerfreien Lauf über alle Ordner,
+	// nicht nach einem IDLE-Lauf für einen Ordner und nicht, wenn Mailboxes
+	// die Ordner einschränkt (A16: Gmail-Vorlagen). Sie darf nicht warten.
+	AfterFullRound func()
 }
 
 // Watch synct sofort, danach alle Interval und zusätzlich bei jeder
@@ -140,6 +144,9 @@ func (e *Engine) Watch(ctx context.Context, o WatchOptions) error {
 		// Angeforderte Syncs, die dieser Lauf abdeckt, sind erledigt (T2).
 		if err == nil && rep.failedMailboxes() == 0 {
 			e.settleRequests(ctx, ro.Mailboxes, start)
+			if len(ro.Mailboxes) == 0 && o.AfterFullRound != nil {
+				o.AfterFullRound()
+			}
 		}
 		if o.OnRound != nil {
 			o.OnRound(rep, err)
