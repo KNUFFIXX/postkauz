@@ -142,6 +142,8 @@ func watchAllAccounts(ctx context.Context, repo AccountRepo, creds Credentials, 
 		out.Removed += r.Removed
 		out.Errors += r.Errors
 		out.MessagesMirrored += r.MessagesMirrored
+		out.Cleaned += r.Cleaned
+		out.CleanupDeferred = out.CleanupDeferred || r.CleanupDeferred
 		out.DurationMS = max(out.DurationMS, r.DurationMS)
 		out.Accounts = append(out.Accounts, r)
 	}
@@ -292,6 +294,7 @@ func addAccountRun(total *SyncOutput, out SyncOutput) {
 	total.Updated += prev.Updated
 	total.Removed += prev.Removed
 	total.Errors += prev.Errors
+	total.Cleaned += prev.Cleaned
 	if total.MessagesMirrored == 0 {
 		total.MessagesMirrored = prev.MessagesMirrored
 	}
