@@ -1302,7 +1302,8 @@ function Invoke-SyncRun {
 
 # Fasst die Versuche eines Kontos zusammen: Zahl und Dauer zaehlen ueber
 # beide Versuche; nennt ein Versuch cleaned nicht (kein JSON), ist die Zahl
-# nur eine Untergrenze. Vorzeitig beendet zaehlt nach dem letzten Versuch.
+# nur eine Untergrenze. Vorzeitig beendet und LastKnown gelten fuer den
+# letzten Versuch.
 function Join-Cleanup {
     param([string] $Acc, [object[]] $Runs)
     $n = 0; $sec = 0.0; $known = $true
@@ -1313,12 +1314,15 @@ function Join-Cleanup {
     $last = $Runs[$Runs.Count - 1]
     $line = (Get-AccLabel $Acc) + ': cleaned: ' + $(if ($known) { [string] $n } else { 'mindestens ' + $n }) + ', Dauer ' + $sec.ToString('0.0', [System.Globalization.CultureInfo]::InvariantCulture) + ' s' +
         $(if ($Runs.Count -gt 1) { ' (' + $Runs.Count + ' Versuche zusammen)' } else { '' }) + $(if ($last.Deferred) { ', vorzeitig beendet (cleanup_deferred)' } else { '' })
-    return New-Object PSObject -Property @{ Acc = $Acc; Count = $n; Known = $known; Seconds = $sec; Deferred = $last.Deferred; Line = $line }
+    return New-Object PSObject -Property @{ Acc = $Acc; Count = $n; Known = $known; LastKnown = ($last.Cleaned -ge 0); Seconds = $sec; Deferred = $last.Deferred; Line = $line }
 }
 
 # 3.3f: cleanup_deferred und cleaned beider Laeufe je Konto. Vorzeitig
-# beendet in beiden Laeufen: FAIL (die Aufbereitung kommt nicht voran), nur in
-# einem: WARN. Sonst muss der zweite Lauf cleaned 0 nennen.
+# beendet nur im ersten Lauf: WARN (der zweite macht den Rest); im zweiten
+# oder in beiden: FAIL. Sonst muss der zweite Lauf cleaned 0 nennen. Fuer ihn
+# gilt der letzte Versuch: Hat nur ein gescheiterter erster Versuch kein JSON
+# (Verbindung kurz weg), ist das WARN. Nannte ein Versuch mehr als 0, oder
+# nennt der letzte cleaned nicht, ist es FAIL.
 function Test-Cleanup {
     param([object[]] $First, [object[]] $Second)
     foreach ($a in $First) {
@@ -1329,8 +1333,10 @@ function Test-Cleanup {
             Add-Check '3.3f' ($lab + ': Neuaufbereitung im zweiten Lauf geprueft') $false $det
         } elseif ($a.Deferred -and $b.Deferred) {
             Add-Check '3.3f' ($lab + ': Neuaufbereitung endete in beiden Laeufen vorzeitig (cleanup_deferred)') $false $det
-        } elseif ($a.Deferred) {
+        } elseif ($a.Deferred -and $b.LastKnown) {
             Add-Warn '3.3f' ($lab + ': Neuaufbereitung endete im ersten Lauf vorzeitig (cleanup_deferred), der zweite hat sie fertig gemacht') $det
+        } elseif (-not $b.Known -and $b.LastKnown -and $b.Count -eq 0 -and -not $b.Deferred) {
+            Add-Warn '3.3f' ($lab + ': Neuaufbereitung fertig, die Wiederholung im zweiten Lauf meldet cleaned 0; der gescheiterte erste Versuch nannte keine Zahl') $det
         } else {
             Add-Check '3.3f' ($lab + ': Neuaufbereitung fertig, der zweite Lauf meldet cleaned 0') ($b.Known -and $b.Count -eq 0 -and -not $b.Deferred) $det
         }
@@ -2428,7 +2434,7 @@ function Invoke-Umstellung {
         if (-not $script:ProbeMailBefore.Ok) {
             Add-Check '0.18' 'Probemail (-ProbeMessage) mit dem alten Programm lesbar' $false $script:ProbeMailBefore.Line
         } elseif ($script:ProbeMailBefore.Length -gt 0) {
-            Add-Warn '0.18' 'Probemail hat schon mit dem alten Programm (rc16) Text; sie belegt die Aenderung nicht (andere ID waehlen)' $script:ProbeMailBefore.Line
+            Add-Warn '0.18' 'Probemail hat schon mit dem alten Programm (rc16) Text; sie belegt die Aenderung nicht. Lief rc17 auf diesem Bestand schon einmal, ist das erwartet: dieselbe Nachricht behalten; sonst eine andere ID waehlen' $script:ProbeMailBefore.Line
         } else {
             Add-Check '0.18' 'Probemail ist mit dem alten Programm (rc16) leer, wie erwartet' $true $script:ProbeMailBefore.Line
         }
@@ -2660,7 +2666,7 @@ function Test-TemplateResults {
         $lab = Get-AccLabel ([string] $a.name)
         $line += '; vor dem Tausch (rc16): ' + $(if ($script:TemplatesBefore.ContainsKey([string] $a.name)) { $script:TemplatesBefore[[string] $a.name] } else { 'nicht genannt' })
         if ([string] $t.result -eq 'ok') {
-            Add-Check $Nr ($lab + ' (Gmail): Vorlagen am Server abgefragt, wie mit rc16') $true $line
+            Add-Check $Nr ($lab + ' (Gmail): Vorlagen am Server abgefragt') $true $line
         } else {
             Add-Warn $Nr ($lab + ' (Gmail): Vorlagen-Abfrage ohne Erfolg (kein FAIL: der Sync laeuft weiter, der letzte Stand gilt 48 Stunden)') $line
         }

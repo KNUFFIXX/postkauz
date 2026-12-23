@@ -4,7 +4,7 @@ Stand: 23.12.2026 (Auftrag [A19](../auftraege/A19_schriftgroesse.md), Teil 5). S
 
 **SHA256 (postkauz-windows-amd64.exe):** `<SHA256 des Builds 0.3.0-rc17>` (Platzhalter; der Wert steht im Pull Request, im Abschlussbericht und in `SHA256SUMS` neben dem Programm, für `-ExpectSha256`). Claude nimmt den Wert von dort, nie aus dem Gedächtnis.
 
-> **Hinweis:** Das Skript ist in der Bau-Sitzung **nicht** unter Windows PowerShell 5.1 gelaufen. Geprüft ist dort mit PowerShell 7.4 unter Linux: Parser ohne Fehler, jede aufgerufene Funktion definiert, und ein Probelauf von Teil A, Teil B und Rückweg mit nachgebauter Aufgabenplanung (gegen einen Testserver mit zwei Konten). **Parser-Probe** (Abschnitt 2, Schritt 2) und **Lesetest** (Schritt 6) auf dem Büro-PC bleiben deshalb **feste Schritte vor dem Tausch**.
+> **Hinweis:** Das Skript ist in der Bau-Sitzung **nicht** unter Windows PowerShell 5.1 gelaufen. Geprüft ist dort mit PowerShell 7.4 unter Linux: Parser ohne Fehler, jede aufgerufene Funktion definiert, und ein Probelauf von Teil A, Teil B und Rückweg mit nachgebauter Aufgabenplanung (gegen einen Testserver mit zwei Konten). **Parser-Probe** (Abschnitt 2, Schritt 2) und **Lesetest** (Schritt 7) auf dem Büro-PC bleiben deshalb **feste Schritte vor dem Tausch**.
 
 **Zielumgebung:** Windows PowerShell 5.1 auf dem Büro-PC, Teil A und Rückweg **mit Administratorrechten**. Claude startet die Aufrufe aus powershell-mcp. Teil A, Teil B und Rückweg laufen **im Hintergrund** (Abschnitte 3, 5, 6), Claude liest die Protokolldatei mit.
 
@@ -28,7 +28,7 @@ Das Skript ändert die Konfiguration nicht, sperrt die Datenbank nie absichtlich
 - **Versionen:** `-ExpectVersion 0.3.0-rc17`, `-OldVersion 0.3.0-rc16`; das alte Programm wird `postkauz-rc16.exe`. Beide sind mit `go1.27.5` gebaut (0.3b, 0.4b, 2.1b).
 - **0.18 und 3.3e (neu): Probemail.** `-ProbeMessage <ID>` ist Pflicht in Teil A und im Lesetest: die lokale ID einer Nachricht, die heute leer ist. Das Skript liest sie vor dem Tausch und nach den zwei Läufen und schreibt nur Textlänge, Zahl der Links und `hidden_text_removed` ins Protokoll, nie Text, Betreff, Absender oder die ID. Erwartet: vorher Länge 0, nachher größer als 0, sonst FAIL. War die Länge schon vorher größer als 0, WARN 0.18. **Ein FAIL in 3.3e löst den Rückweg aus**, wie jeder FAIL in Teil A bis 4.1.
 - **3.1k (neu):** je Konto `cleaned` (Zahl der neu aufbereiteten Nachrichten) und die Dauer des ersten Laufs. Musste ein Lauf wiederholt werden, zählen beide Versuche zusammen; fehlt die Ausgabe des ersten, steht dort „cleaned: mindestens <Zahl>“.
-- **3.3f (neu):** Der zweite Lauf muss `cleaned` 0 melden. Endete die Neuaufbereitung im ersten Lauf vorzeitig (`cleanup_deferred`), WARN; in beiden Läufen, FAIL.
+- **3.3f (neu):** Der zweite Lauf muss `cleaned` 0 melden. Endete die Neuaufbereitung im ersten Lauf vorzeitig (`cleanup_deferred`), WARN; im zweiten oder in beiden Läufen, FAIL. Im zweiten Lauf gilt der letzte Versuch; scheiterte dort ein erster Versuch ohne Ausgabe, WARN.
 - **3.3g (neu):** Zahl der Nachrichten, deren Rohmail nicht lesbar war und die deshalb ihren alten Text behalten. Mehr als 0 ist WARN.
 - **3.3d:** nennt je Gmail-Konto weiter das Ergebnis der Vorlagen-Abfrage, jetzt neben dem Ergebnis vor dem Tausch. rc16 fragt auf demselben Weg; stand der Fehler schon vorher da, kommt er nicht von rc17.
 - **Entfallen:** B.1 (Handgriffe in Gmail) samt `-SelfAccount`, `-Steps` und `-HandMinutes`. **B.2 bleibt** und behält seine Nummer. Teil B hält keine Aufgabe an und braucht keine eigenen Administratorrechte.
@@ -48,15 +48,15 @@ Das Skript ändert die Konfiguration nicht, sperrt die Datenbank nie absichtlich
 3. **[Claude]** Konten (`postkauz.exe accounts list`) und Aufgaben (je Konto `sync --watch`, dazu `mcp --http`, `audit export`; **ohne** die Sicherungsaufgabe) nennen und zeigen, dazu die Pfade `<Ordner des Programms>`, `<Datenordner>`, `<Datenordner>\config.toml`, `<Sicherungsordner>`.
 4. **[Claude]** prüfen, ob gerade eine Sicherung läuft (Teil A erst danach). `-AuditSince` braucht es nicht: Standard ist der Beginn von rc16 im Dauerbetrieb (23.12.2026, 08:31 Uhr), der Wert ist nur für die Zählung in 0.14.
 5. **[Claude]** Während Teil A legt keine andere Agenten-Sitzung Entwürfe an oder schließt welche. Passiert es doch, steht es als INFO 3.2b/3.4b da.
-6. **[Claude] Lesetest (Pflicht, kurz im Vordergrund, mit Administratorrechten):** derselbe Aufruf wie in Abschnitt 3, aber mit `-OldVersion 0.0.0-probe` und eigener Protokolldatei:
+6. **[Claude]** eine Nachricht für `-ProbeMessage` festlegen: eine Mail ohne Klartextteil, die `postkauz.exe show <ID>` heute ohne Text zeigt. Die ID gehört nur in den Aufruf, nicht in dieses Repository. Lief rc17 auf diesem Bestand schon einmal (Wiederholung nach einem Rückweg), dieselbe Nachricht wieder nehmen, auch wenn sie jetzt Text zeigt: rc16 lässt die neu aufbereiteten Texte stehen.
+7. **[Claude] Lesetest (Pflicht, kurz im Vordergrund, mit Administratorrechten):** derselbe Aufruf wie in Abschnitt 3, aber mit `-OldVersion 0.0.0-probe` und eigener Protokolldatei:
 
    ```powershell
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\PostKauz\d25\abnahme_D25.ps1' -Exe '<Ordner des Programms>\postkauz.exe' -DataDir '<Datenordner>' -Config '<Datenordner>\config.toml' -NewExe 'C:\PostKauz\d25\postkauz-windows-amd64.exe' -ExpectSha256 '<SHA256 des Builds 0.3.0-rc17>' -ProbeMessage <ID> -Accounts <konto1>,<konto2>,<konto3> -Tasks "<Aufgabe 1>,<Aufgabe 2>,<Aufgabe 3>,<Aufgabe 4>,<Aufgabe 5>" -KeepStdioMcp -OldVersion 0.0.0-probe -LogFile 'C:\PostKauz\d25\D25_lesetest.txt'
    ```
 
-   Erwartet: **genau zwei FAIL** (0.4: altes Programm meldet nicht `0.0.0-probe`; E.2: Teil 3 lief nicht), die Zeilen `Abbruch: Voraussetzungen fehlen; nichts geaendert` und `Ergebnis: nichts geaendert (…)`, als vorletzte Zeile `Stand: <Programm> meldet 0.3.0-rc16; postkauz-rc16.exe: fehlt`, als letzte `D25: <n> OK, 2 FAIL, <w> WARN, <s> SKIP`. Darunter **OK 0.0b** (Administratorrechte), OK 0.3b (`go1.27.5`) und OK 0.18 (Probemail ist leer). Der Lesetest ändert nichts außer den üblichen Einträgen in Audit und Log. WARN in 0.6b, 0.6d, 0.8, 0.9, 0.10, 0.12 oder 0.14 sind erlaubt; bei WARN 0.18 eine andere Nachricht wählen; Claude nennt sie. Kein echter Pfad und kein Kontoname im Protokoll. Jeder weitere FAIL: nicht tauschen, melden.
+   Erwartet: **genau zwei FAIL** (0.4: altes Programm meldet nicht `0.0.0-probe`; E.2: Teil 3 lief nicht), die Zeilen `Abbruch: Voraussetzungen fehlen; nichts geaendert` und `Ergebnis: nichts geaendert (…)`, als vorletzte Zeile `Stand: <Programm> meldet 0.3.0-rc16; postkauz-rc16.exe: fehlt`, als letzte `D25: <n> OK, 2 FAIL, <w> WARN, <s> SKIP`. Darunter **OK 0.0b** (Administratorrechte), OK 0.3b (`go1.27.5`) und OK 0.18 (Probemail ist leer; nach einem Rückweg WARN). Der Lesetest ändert nichts außer den üblichen Einträgen in Audit und Log. WARN in 0.6b, 0.6d, 0.8, 0.9, 0.10, 0.12 oder 0.14 sind erlaubt; bei WARN 0.18 eine andere Nachricht wählen, Claude nennt sie; nach einem Rückweg von rc17 ist WARN 0.18 dagegen erwartet, dann bleibt es bei derselben Nachricht. Kein echter Pfad und kein Kontoname im Protokoll. Jeder weitere FAIL: nicht tauschen, melden.
    **Wahrscheinlichste Bedienfehler:** ohne Administratorrechte gestartet (FAIL 0.0b), `-Tasks` ohne Anführungszeichen um die Liste (FAIL 0.6) oder `-ProbeMessage` vergessen (FAIL 0.18).
-7. **[Claude]** eine Nachricht für `-ProbeMessage` festlegen: eine Mail ohne Klartextteil, die `postkauz.exe show <ID>` heute ohne Text zeigt. Die ID gehört nur in den Aufruf, nicht in dieses Repository.
 8. **[Claude]** `-BackupTo` vorschlagen (Ordner auf einem verschlüsselten Datenträger, [betrieb.md](betrieb.md) 2.2). Default: mit Sicherung, einverstanden?
 
 ## 3. Lauf Teil A
@@ -101,7 +101,7 @@ Fenster oder Werkzeug beendet, PC neu gestartet, Skript ohne Schlusszeile: erst 
 | 0.1–0.14 | wie D24 (OK, INFO oder erlaubtes WARN) |
 | 0.3b | OK neues Programm mit `go1.27.5` gebaut |
 | 0.4b | INFO Go-Version des alten Programms (`go1.27.5`) |
-| 0.18 | **neu:** OK die Probemail ist mit rc16 leer; WARN, wenn sie schon Text hat |
+| 0.18 | **neu:** OK die Probemail ist mit rc16 leer; WARN, wenn sie schon Text hat (nach einem Rückweg von rc17 erwartet, Abschnitt 8) |
 | 0.16, 0.17 | INFO `duplicate_groups` vor dem Tausch; INFO Zeitzone der Ausgaben |
 | 1.0–1.5 | wie D24; 1.3b OK `audit verify` vor dem Tausch |
 | 2.1–2.9 | wie D24 (rc17 läuft, `postkauz-rc16.exe` daneben, Schema 22, keine neue Warnung); dazu die Zeile `Tausch des Programms: …` |
@@ -112,7 +112,7 @@ Fenster oder Werkzeug beendet, PC neu gestartet, Skript ohne Schlusszeile: erst 
 | 3.1k | **neu:** INFO je Konto `cleaned` und Dauer. Größenordnung im vermessenen Bestand: zusammen rund 9.000 Nachrichten |
 | 3.3d | je Gmail-Konto OK „Vorlagen am Server abgefragt“, daneben das Ergebnis vor dem Tausch. WARN mit Grund, wenn die Abfrage scheiterte |
 | 3.3e | **neu:** OK die Probemail zeigt Text (Länge größer als 0). FAIL: rc16 kommt zurück |
-| 3.3f | **neu:** je Konto OK „der zweite Lauf meldet cleaned 0“. WARN: im ersten Lauf vorzeitig beendet. FAIL: in beiden Läufen vorzeitig beendet, oder der zweite Lauf bereitete noch etwas auf |
+| 3.3f | **neu:** je Konto OK „der zweite Lauf meldet cleaned 0“. WARN: im ersten Lauf vorzeitig beendet; oder im zweiten Lauf scheiterte der erste Versuch ohne Ausgabe (kurzer Verbindungsabbruch) und die Wiederholung meldet 0. FAIL: im zweiten Lauf vorzeitig beendet, ein Versuch bereitete dort noch etwas auf, obwohl der erste Lauf fertig war, oder auch der letzte Versuch nennt `cleaned` nicht |
 | 3.3g | **neu:** INFO 0 übersprungene Nachrichten; WARN mit Zahl, wenn Rohmails nicht lesbar waren |
 | 4.1 bzw. E.1 | Aufgaben wieder an |
 | 4.2 | OK Log-Zeilen mit `cmd`, bekannte Zeilen mit `account`. Ein FAIL hier tauscht **nicht** zurück; der Dauerbetrieb läuft, der Betreiber entscheidet |
@@ -182,6 +182,8 @@ Nichts: Das Skript legt außer dem Protokoll keine Dateien an; `postkauz-rc16.ex
 - **Nach dem Tausch bis 4.1:** das Skript legt rc16 selbst zurück (E.0d, E.0, E.0c).
 - **4.2:** kein Rückweg von selbst; der Dauerbetrieb läuft mit rc17. Default: rc17 behalten und den Fund melden, einverstanden?
 - **3.3e FAIL** (Probemail bleibt leer): rc16 kommt zurück. Claude prüft, ob die Mail aus einem anderen Grund leer ist (`display:none` in einer Stilregel, Farbe wie Hintergrund, nur Bilder); dann war die Probe falsch gewählt und nicht das Programm falsch. Default: mit einer anderen Nachricht wiederholen, einverstanden?
+- **3.3f WARN** nach einem gescheiterten ersten Versuch: kein Rückweg; die Verbindung war kurz weg, die Wiederholung war in Ordnung.
+- **Wiederholung nach einem Rückweg:** WARN 0.18 ist dann erwartet, weil rc16 die neu aufbereiteten Texte stehen lässt. Dieselbe Nachricht nehmen, nicht eine andere. 3.3e zeigt in diesem Lauf nur noch, dass Text da ist, nicht mehr den Unterschied zwischen rc16 und rc17; `cleaned` in 3.1k ist kleiner oder 0.
 - **3.3f FAIL:** rc16 kommt zurück. Claude liest im Log die Zeilen `attachment not stored; cleanup of this message repeated in the next run`: Meist hält ein anderer Prozess die Sperre der Anhänge oder der Datenträger ist voll. Default: Ursache beheben, dann wiederholen, einverstanden?
 - **Aufgaben bleiben aus** (Zeile `AUFGABEN AUS: …`): nicht von Hand einschalten; Claude meldet den Stand, der Betreiber entscheidet zwischen rc17 behalten und Rückweg. **Ausnahme K5** (FAIL „alle Aufgaben wieder gestartet (K5)“): Es ist nichts getauscht. Claude sieht die genannten PIDs an (`Get-CimInstance Win32_Process`, `ParentProcessId` und Befehlszeile). Gehört der Prozess zu einer Aufgabe aus `-Tasks`, beendet Claude ihn mit `Stop-Process -Id <PID>` (Hilfsskript zuerst, dann `postkauz`) und startet die Aufgaben; gehört er zu einer anderen Aufgabe oder ist er nicht zuzuordnen, nicht beenden, melden. War es ein Rückweg, hat er nicht stattgefunden.
 
