@@ -32,13 +32,18 @@ import (
 //	   gilt als HTML. Neu aufbereitet werden nur Nachrichten, auf die die
 //	   Regel passen kann; alle übrigen mit Stand 3 hebt ein UPDATE auf 4
 //	   (reprocess, fullCleanBelow).
-const CleanVersion = 4
+//	5  A19: font-size:0 versteckt nur noch Text, der die Größe erbt; eine
+//	   lesbare Größe innen zeigt ihn wieder. Neu aufbereitet werden aus
+//	   Stand 3 und 4 Nachrichten mit entferntem Text (hidden_text) und die
+//	   aus Stand 4.
+const CleanVersion = 5
 
 // fullCleanBelow: Nachrichten mit kleinerem Stand werden ganz neu
-// aufbereitet. Ab diesem Stand bis unter CleanVersion nur die, deren
-// Klartext HTML sein kann (store.ReprocessItem.PlainHTML); die übrigen
-// hebt store.BumpCleanVersion in einem UPDATE (A05 Teil 3: nicht alle
-// 61.500 Nachrichten des Betreibers neu aufbereiten).
+// aufbereitet. Ab diesem Stand bis unter CleanVersion nur die, die eine
+// Änderung seither betreffen kann (store.ReprocessItem.Affected:
+// versteckter Text entfernt oder Klartext, der HTML sein kann); die übrigen
+// hebt store.BumpCleanVersion in Paketen (A05 Teil 3: nicht alle 61.500
+// Nachrichten des Betreibers neu aufbereiten).
 const fullCleanBelow = 3
 
 // storedPart ist ein beim Parsen gespeicherter Anhang.
@@ -220,12 +225,12 @@ func Prepare(blobs *blob.Store, nm *store.NewMessage, r io.Reader, internal time
 // (sonst käme dieselbe Nachricht sofort wieder an die Reihe). Der nächste
 // Lauf versucht es erneut.
 //
-// Seit A05 Teil 3 (CleanVersion 4): Liegen unter den Kandidaten Nachrichten
-// mit Stand ab fullCleanBelow, auf die die Regel für HTML im Klartextteil
-// nicht passt, hebt ein UPDATE alle solchen des Kontos auf den neuen Stand
-// (einmal je Lauf); neu aufbereitet werden dann nur die Treffer. Das läuft
-// bei jedem Lauf, so dass auch Nachrichten erfasst werden, die ein älteres
-// Programm nach einem Rückweg mit Stand 3 gespiegelt hat.
+// Seit A05 Teil 3: Liegen unter den Kandidaten Nachrichten mit Stand ab
+// fullCleanBelow, die keine Änderung seither betrifft (Affected), hebt
+// BumpCleanVersion alle solchen des Kontos auf den neuen Stand (einmal je
+// Lauf); neu aufbereitet werden dann nur die Treffer. Das läuft bei jedem
+// Lauf, so dass auch Nachrichten erfasst werden, die ein älteres Programm
+// nach einem Rückweg mit Stand 3 oder 4 gespiegelt hat.
 func (e *Engine) reprocess(ctx context.Context) (int, error) {
 	total := 0
 	bumped := false
@@ -236,7 +241,7 @@ func (e *Engine) reprocess(ctx context.Context) (int, error) {
 			return total, err
 		}
 		if !bumped && slices.ContainsFunc(items, func(it store.ReprocessItem) bool {
-			return it.Version >= fullCleanBelow && !it.PlainHTML
+			return it.Version >= fullCleanBelow && !it.Affected
 		}) {
 			bumped = true
 			n, err := e.Store.BumpCleanVersion(ctx, e.AccountID, fullCleanBelow, CleanVersion)
@@ -244,7 +249,7 @@ func (e *Engine) reprocess(ctx context.Context) (int, error) {
 				return total, err
 			}
 			if n > 0 {
-				e.log().Info("cleanup version raised without reprocessing (no HTML in the plain part)", "count", n)
+				e.log().Info("cleanup version raised without reprocessing (no hidden text, no HTML in the plain part)", "count", n)
 			}
 			continue
 		}

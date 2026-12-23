@@ -313,6 +313,7 @@ func fill(out *ops.SyncOutput, rep Report) {
 	}
 	out.AttachmentsExtracted = rep.Extracted
 	out.MessagesIndexed, out.IndexPending = rep.Indexed, rep.IndexPending
+	out.Cleaned, out.CleanupDeferred = rep.Cleaned, rep.CleanupDeferred
 	if rep.Drafts != nil {
 		d := *rep.Drafts
 		out.Drafts = &d
@@ -347,6 +348,8 @@ func addRound(out, round *ops.SyncOutput) {
 	out.AttachmentsExtracted += round.AttachmentsExtracted
 	out.MessagesIndexed += round.MessagesIndexed
 	out.IndexPending = round.IndexPending
+	out.Cleaned += round.Cleaned
+	out.CleanupDeferred = round.CleanupDeferred // Stand nach der letzten Runde
 	addDrafts(out, round.Drafts)
 	addDraftCheck(out, round.DraftCheck)
 	addActions(out, round.Actions)

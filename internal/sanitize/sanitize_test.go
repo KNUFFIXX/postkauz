@@ -64,6 +64,7 @@ func TestHTMLHiddenText(t *testing.T) {
 		"clip-path polygon":   `<span style="clip-path:polygon(0 0, 0 0, 0 0)">` + injection + `</span>`,
 		"opacity 0.0":         `<span style="opacity: 0.0">` + injection + `</span>`,
 		"visibility class":    `<style>.v{visibility:hidden}</style><span class="v">` + injection + `</span>`,
+		"font shorthand 0/0":  `<span style="font:0/0 a">` + injection + `</span>`,
 		"off screen left":     `<div style="position: absolute; left: -9999px; top: 0">` + injection + `</div>`,
 	}
 	for name, body := range cases {

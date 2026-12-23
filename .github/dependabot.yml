@@ -1,10 +1,16 @@
+# cooldown (A19 Teil 4): Versions-Updates erst sieben Tage nach Erscheinen,
+# als Abstand zu frisch gekaperten Paketen. Sicherheits-Updates warten nicht.
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7

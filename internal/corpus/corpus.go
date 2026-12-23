@@ -302,6 +302,7 @@ type plan struct {
 	tzVariant int
 	s16       string // Sonderfall S1.6 (s16.go)
 	s17       int    // Sonderfall S1.7 (s17.go), Index in s17Specs
+	mjml      bool   // Sonderfall A19 (s16.go) anstelle der Einzelnachricht
 }
 
 // spec beschreibt eine normale Nachricht vor dem Schreiben.
@@ -392,6 +393,12 @@ func Generate(opt Options) (*Corpus, error) {
 				k++
 			}
 		}
+		// Sonderfall A19 direkt davor. Die ersetzte Einzelnachricht wird
+		// trotzdem erzeugt und verworfen: So bleibt der Zufallsstrom, und
+		// alle übrigen Nachrichten behalten ihre Bytes.
+		if i := len(plans) - len(s16Kinds) - len(s17Specs) - 1; plans[i].kind == "single" {
+			plans[i].mjml = true
+		}
 	}
 
 	c := &Corpus{Manifest: Manifest{Version: Version, Seed: opt.Seed, Summary: map[string]int{}}}
@@ -450,8 +457,14 @@ func Generate(opt Options) (*Corpus, error) {
 		default:
 			s := g.normalSpec(people[g.pick(len(people))], me, p.date)
 			raw, e = g.render(s)
+			if p.mjml {
+				raw, e = mjmlMessage(p.date)
+			}
 		}
 		e.Kind = p.kind
+		if p.mjml {
+			e.Kind = "mjml"
+		}
 		if p.kind == "s16" {
 			e.Kind = p.s16
 		}

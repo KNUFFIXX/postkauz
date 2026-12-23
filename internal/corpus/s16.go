@@ -174,6 +174,46 @@ func (g *gen) s16(kind string, n int, date time.Time) ([]byte, Entry) {
 	return b.Bytes(), e
 }
 
+// mjmlMessage ist der Sonderfall A19: eine HTML-Mail ohne Klartextteil, wie
+// sie der Baukasten MJML erzeugt. Die Tabellenzellen setzen font-size:0px,
+// der Text darin setzt wieder eine lesbare Größe; versteckt ist nichts. Ohne
+// Zufall, damit die übrigen Nachrichten ihre Bytes behalten.
+func mjmlMessage(date time.Time) ([]byte, Entry) {
+	const (
+		text = "Bitte bestätigen Sie Ihre Anmeldung am Mieterportal."
+		url  = "https://portal.verwaltung.example.org/anmeldung"
+	)
+	from := person{"Mieterportal", "portal@verwaltung.example.org"}
+	e := Entry{
+		MessageID: "pk.a19.mjml@corpus.example.org", FromName: from.name, FromAddr: from.addr, ToAddr: me.addr,
+		Subject: "Neue Anmeldung am Mieterportal", Charset: "utf-8", HeaderEncoding: "ascii",
+		Date: date.UTC().Format(time.RFC3339), DateSource: "header",
+		InternalDate: date.Add(5 * time.Minute).UTC().Format(time.RFC3339), Attachments: []string{},
+		HTML: true, HTMLContains: "[image: Mieterportal]\n" + text + "\nAnmeldung bestätigen <" + url + ">",
+		Links: []ExpectLink{{Host: "portal.verwaltung.example.org", Warnings: []string{}}},
+	}
+	html := `<!doctype html><html><head><title></title><style type="text/css">p { display:block;margin:13px 0; }</style></head>` +
+		`<body style="word-spacing:normal;background-color:#f9f9f9;"><div style="background-color:#f9f9f9;">` + "\n" +
+		`<table align="center" border="0" cellpadding="0" cellspacing="0" role="presentation" style="background:#ffffff;width:100%;"><tbody><tr>` +
+		`<td style="direction:ltr;font-size:0px;padding:20px 0;text-align:center;">` + "\n" +
+		`<div class="mj-column-per-100" style="font-size:0px;text-align:left;display:inline-block;width:100%;"><table border="0" width="100%"><tbody>` + "\n" +
+		`<tr><td align="center" style="font-size:0px;padding:10px 25px;"><img alt="Mieterportal" src="https://bilder.verwaltung.example.org/logo.png" width="150" style="border:0;display:block;font-size:13px;"></td></tr>` + "\n" +
+		`<tr><td align="left" style="font-size:0px;padding:10px 25px;word-break:break-word;"><div style="font-family:Ubuntu, 'Helvetica Neue', Arial, sans-serif;font-size:16px;line-height:24px;color:#4f545c;">` + text + `</div></td></tr>` + "\n" +
+		`<tr><td align="center" style="font-size:0px;padding:15px 25px;"><a href="` + url + `" style="display:inline-block;background:#2a7d4f;color:#ffffff;font-family:Ubuntu, Arial;font-size:15px;padding:15px 19px;" target="_blank">Anmeldung bestätigen</a></td></tr>` + "\n" +
+		`</tbody></table></div></td></tr></tbody></table></div></body></html>`
+	var b bytes.Buffer
+	writeHeaders(&b, []header{
+		{"From", formatAddr(from.name, from.addr, "utf-8", "Q")},
+		{"To", formatAddr(me.name, me.addr, "utf-8", "Q")},
+		{"Subject", e.Subject},
+		{"Date", formatDate(date)},
+		{"Message-ID", "<" + e.MessageID + ">"},
+		{"MIME-Version", "1.0"},
+	})
+	b.Write(textEntity(html, "html", "utf-8", "quoted-printable"))
+	return b.Bytes(), e
+}
+
 // fakeEXE: Anfang einer Windows-Programmdatei (MZ/PE), sonst Füllbytes.
 func fakeEXE() []byte {
 	b := make([]byte, 512)

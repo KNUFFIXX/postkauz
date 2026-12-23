@@ -205,6 +205,11 @@ type Report struct {
 	Indexed      int           `json:"messages_indexed"`
 	IndexPending int           `json:"index_pending"`
 	Duration     time.Duration `json:"-"`
+	// Cleaned zählt die in diesem Lauf neu aufbereiteten Nachrichten
+	// (reprocess); CleanupDeferred: vorzeitig beendet, der nächste Lauf
+	// macht weiter (A19).
+	Cleaned         int  `json:"cleaned"`
+	CleanupDeferred bool `json:"cleanup_deferred,omitempty"`
 	// Drafts: Ablage wartender Entwürfe zu Beginn des Laufs (Job
 	// draft_push, S2.5); nil = nichts wartete.
 	Drafts *ops.SyncDrafts `json:"drafts,omitempty"`
@@ -449,7 +454,8 @@ func (e *Engine) SyncAll(ctx context.Context, o Options) (Report, error) {
 	// Nacharbeit nicht vollständig (Fehler oder vorübergehend nicht
 	// ablegbarer Anhang), läuft die Prüfung trotzdem, vermerkt aber nichts
 	// (KeepMark): Der nächste Lauf prüft dieselben Nachrichten erneut.
-	backlogErr := e.backlog(ctx)
+	cleaned, backlogErr := e.backlog(ctx)
+	rep.Cleaned, rep.CleanupDeferred = cleaned, e.cleanupDeferred
 	if backlogErr != nil || e.cleanupDeferred {
 		check.KeepMark = true
 	}
@@ -497,13 +503,14 @@ func (e *Engine) SyncAll(ctx context.Context, o Options) (Report, error) {
 // backlog zieht den Bestand nach, der vor S1.6 gespiegelt wurde: Threads
 // für Nachrichten ohne Zuordnung und die Aufbereitung (Text, Links,
 // versteckter Text, Anhänge) aus der Rohmail. Neue Nachrichten bekommen
-// beides schon beim Speichern; hier bleibt dann nichts zu tun.
-func (e *Engine) backlog(ctx context.Context) error {
+// beides schon beim Speichern; hier bleibt dann nichts zu tun. Liefert die
+// Zahl der neu aufbereiteten Nachrichten, auch bei einem Fehler.
+func (e *Engine) backlog(ctx context.Context) (int, error) {
 	total := 0
 	for {
 		n, err := e.Store.ThreadUnassigned(ctx, e.AccountID, 500)
 		if err != nil {
-			return fmt.Errorf("threads: %w", err)
+			return 0, fmt.Errorf("threads: %w", err)
 		}
 		total += n
 		if n == 0 {
@@ -514,14 +521,15 @@ func (e *Engine) backlog(ctx context.Context) error {
 	if total > 0 {
 		e.log().Info("threaded messages mirrored before threading existed", "count", total)
 	}
+	start := time.Now()
 	n, err := e.reprocess(ctx)
-	if err != nil {
-		return fmt.Errorf("cleanup: %w", err)
-	}
 	if n > 0 {
-		e.log().Info("cleaned up messages mirrored with an older version", "count", n)
+		e.log().Info("cleaned up messages mirrored with an older version", "count", n, "duration_ms", time.Since(start).Milliseconds())
 	}
-	return nil
+	if err != nil {
+		return n, fmt.Errorf("cleanup: %w", err)
+	}
+	return n, nil
 }
 
 // ErrIncompleteList: LIST lieferte keine Ordner oder kein INBOX, obwohl

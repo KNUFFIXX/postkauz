@@ -232,6 +232,11 @@ func TestInProcessKinds(t *testing.T) {
 		{KindText, "\xff\xfeA\x00\xe4\x00", "Aä", false},
 		{KindText, "a\u202eb", "ab", false},
 		{KindHTML, `<p>Aushang</p><p style="display:none">geheim</p>`, "Aushang", true},
+		// A19: außen font-size:0, innen lesbar; ohne eigene Größe versteckt.
+		{KindHTML, `<div style="font-size:0"><p style="font-size:16px">Aushang</p></div>`, "Aushang", false},
+		{KindHTML, `<div style="font-size:0">geheim<p style="font-size:16px">Aushang</p></div>`, "Aushang", true},
+		{KindMail, "Subject: MJML\r\nContent-Type: text/html\r\n\r\n<div style=\"font-size:0\"><p style=\"font-size:16px\">Inhalt</p></div>\r\n",
+			"Subject: MJML\n\nInhalt", false},
 		{KindMail, "From: Anna <a@example.org>\r\nSubject: Weitergeleitet\r\nDate: Mon, 2 Mar 2026 09:00:00 +0100\r\n\r\nInhalt der Mail\r\n",
 			"Subject: Weitergeleitet\nFrom: Anna <a@example.org>\nDate: 2026-03-02T08:00:00Z\n\nInhalt der Mail", false},
 	}

@@ -89,8 +89,14 @@ type SyncOutput struct {
 	AttachmentsExtracted int `json:"attachments_extracted,omitempty"`
 	// MessagesIndexed zählt die in den Suchindex aufgenommenen Nachrichten,
 	// IndexPending die danach noch wartenden (S1.7).
-	MessagesIndexed int   `json:"messages_indexed,omitempty"`
-	IndexPending    int   `json:"index_pending,omitempty"`
+	MessagesIndexed int `json:"messages_indexed,omitempty"`
+	IndexPending    int `json:"index_pending,omitempty"`
+	// Cleaned zählt die Nachrichten, deren Text dieser Lauf aus der Rohmail
+	// neu aufbereitet hat (nach einem Programmwechsel; immer genannt, auch
+	// 0). CleanupDeferred: Die Neuaufbereitung endete vorzeitig, der Rest
+	// folgt im nächsten Lauf (A19 Teil 2).
+	Cleaned         int   `json:"cleaned"`
+	CleanupDeferred bool  `json:"cleanup_deferred,omitempty"`
 	Rounds          int   `json:"rounds,omitempty"`
 	DurationMS      int64 `json:"duration_ms"`
 	DryRun          bool  `json:"dry_run"`
@@ -263,6 +269,8 @@ func SyncRun(repo AccountRepo, creds Credentials, runner SyncRunner) Operation {
     "linked_despite_size_difference": {"type": "integer", "description": "messages linked by Message-ID without download although the local copy is up to ` + strconv.Itoa(MaxLinkSizeExtra) + ` bytes larger"},
     "incomplete_answers": {"type": "integer", "description": "empty or incomplete server answers (mailbox list without INBOX, UID list shorter or longer than EXISTS); nothing was removed"},
     "attachments_extracted": {"type": "integer"},
+    "cleaned": {"type": "integer", "description": "messages whose text was rebuilt from the raw mail in this run (after a program update)"},
+    "cleanup_deferred": {"type": "boolean", "description": "rebuilding stopped early; the next sync continues"},
     "rounds": {"type": "integer"}, "duration_ms": {"type": "integer"}, "dry_run": {"type": "boolean"},
     "drafts": {"type": "object", "properties": {
       "pushed": {"type": "integer"}, "taken_over": {"type": "integer"}, "missing": {"type": "integer"},
@@ -278,7 +286,7 @@ func SyncRun(repo AccountRepo, creds Credentials, runner SyncRunner) Operation {
       "required": ["account"]}},
     "error": {"type": "string"}
   },
-  "required": ["account", "mode", "mailboxes", "new", "updated", "removed", "errors", "messages_mirrored", "duration_ms", "dry_run"]
+  "required": ["account", "mode", "mailboxes", "new", "updated", "removed", "errors", "messages_mirrored", "cleaned", "duration_ms", "dry_run"]
 }`),
 		Redact: redactSyncRun(repo),
 		Handler: func(ctx context.Context, call Call) (any, error) {

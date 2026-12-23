@@ -4,6 +4,29 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); Versionier
 
 ## [Unreleased]
 
+### 0.3.0-rc17 (in Arbeit) – Auftrag A19 „Schriftgröße 0 außen, lesbar innen“
+
+Auftrag A19 (23.12.2026, Zweig `claude/a19-schriftgroesse`, Basis `main` `d0b24bb`). Kein Schema-Upgrade (Schema 22), keine neue Abhängigkeit, keine neue Operation, kein neues MCP-Werkzeug, kein neuer Konfigurationsschlüssel, keine neue Ausnahme zu ADR-009. Entschiedene Frage 112 (Einspruch bis zum Merge). Haltepunkt: Gegenprüfung, danach Abnahme D25 nach Entscheid des Betreibers ([abnahme_D25.md](docs/abnahme_D25.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7k. Prüfläufe und Prüfsummen des Builds stehen im PR.
+
+#### Added
+
+- **`sync --json` nennt `cleaned`** (Zahl der neu aufbereiteten Nachrichten, immer) und `cleanup_deferred` (nur, wenn dieser Schritt vorzeitig endete). Das Log nennt zusätzlich die Dauer.
+- **Nachbesserung 1 nach der Gegenprüfung:** bekannte Lücken bei verstecktem Text und die Zahlen des Browser-Vergleichs in [sicherheit.md](docs/sicherheit.md) berichtigt, `cleaned` und `cleanup_deferred` in [cli.md](docs/cli.md) genauer beschrieben, drei Tests ergänzt. Das Programm verhält sich unverändert. D25 wertet einen kurzen Verbindungsabbruch im zweiten Lauf nicht mehr als FAIL.
+- **Abnahme D25** ([abnahme_D25.ps1](docs/abnahme_D25.ps1), [abnahme_D25.md](docs/abnahme_D25.md)).
+- **Dependabot** wartet bei Versions-Updates sieben Tage (`cooldown`); Sicherheits-Updates sind ausgenommen.
+
+#### Changed
+
+- **Gespiegelte Mails mit dem Kennzeichen „versteckter Text entfernt“ werden einmal neu aufbereitet** (`clean_version` 5). Der erste Lauf je Konto dauert dadurch länger. Nicht nachgezogen werden Mails ohne das Kennzeichen (im vermessenen Bestand 73, dort fehlte kein Text), schon ausgezogene HTML-Anhänge und Mails mit `font:0/0 a` ohne Kennzeichen.
+- **Entwürfe:** Größe 0 außen mit lesbarer Größe innen wird nicht mehr abgelehnt, `font:0/0 a` um Text dagegen schon (`hidden_text_in_draft`).
+- **Suchindex:** 100 statt 200 Nachrichten je Schreibtransaktion. Bei der Neuaufbereitung hielt eine Transaktion die Datenbank sonst über 2 Sekunden, jetzt rund 1 Sekunde; insgesamt gleich schnell.
+- Das Zitat einer Antwort kann nach dem Update mehr Text enthalten; eine offene Freigabe wird dann `approval_stale`.
+
+#### Fixed
+
+- **Mails aus MJML kamen leer oder lückenhaft an:** Schriftgröße 0 an einer Tabellenzelle verwarf den ganzen Inhalt, auch Text mit eigener lesbarer Größe. Jetzt zählt die Größe des Textes selbst; aufheben kann sie nur eine eindeutig lesbare Angabe im `style` des Elements ([sicherheit.md](docs/sicherheit.md) Abschnitt 7).
+- **`font:0/0 a`, `font-size:0 ! important` und die Größe 0 in jeder Einheit** gelten jetzt als versteckter Text.
+
 ### 0.3.0-rc16 (in Arbeit) – Auftrag A16 „Gmail-Vorlagen erkennen“
 
 Auftrag A16 (23.12.2026, Zweig `claude/a16-gmail-vorlagen`, Basis `main` `8175bfb`). Kein Schema-Upgrade (Schema 22), keine neue Abhängigkeit, keine neue Operation, kein neues MCP-Werkzeug, kein neuer Konfigurationsschlüssel, keine neue Ausnahme zu ADR-009; go-imap bleibt auf beta.8. Neu: ADR-011. Entschiedene Frage 111 (Einspruch bis zum Merge). Haltepunkt: Gegenprüfung, danach Abnahme D24 nach Entscheid des Betreibers ([abnahme_D24.md](docs/abnahme_D24.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7j. Prüfläufe und Prüfsummen des Builds stehen im PR.

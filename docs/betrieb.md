@@ -368,6 +368,26 @@ Werte außerhalb der Grenzen halten jedes Kommando beim Start auf (`config: data
 2. **`is:template` ist unter rc15 ein Eingabefehler** (auch über MCP).
 3. **Aktionen:** A16 legt keine neue Herkunft an; die Prüfung aus 1.7c (keine Aktion `draft_update`/`draft_discard` offen) gilt weiter.
 
+### 1.7k Text in Größe 0 und Rückweg von 0.3.0-rc17 auf 0.3.0-rc16 (A19)
+
+0.3.0-rc17 zeigt den Text von Mails, deren Tabellenzellen Schriftgröße 0 haben und deren Text darin wieder eine lesbare Größe trägt (Newsletter aus MJML). Vorher kamen sie leer oder lückenhaft an. Einzustellen ist nichts.
+
+**Der erste Lauf je Konto dauert länger:** Er bereitet alle gespiegelten Mails mit dem Kennzeichen „versteckter Text entfernt“ aus der Rohmail neu auf, vor dem Ende des Laufs. `sync --json` nennt die Zahl in `cleaned`, das Log in der Zeile `cleaned up messages mirrored with an older version` mit `duration_ms`. Endet der Schritt vorzeitig, steht `cleanup_deferred: true` in der Ausgabe, der nächste Lauf macht weiter. Gemessen in der Bau-Sitzung (60.000 erfundene Mails, drei Konten, je 3.000 neu aufzubereiten): nacheinander 24 bis 32 Sekunden je Konto samt Suchindex, alle drei zugleich knapp eine Minute. Am echten Bestand ist die Dauer nicht gemessen.
+
+**Was nicht nachgezogen wird** (dafür müsste der ganze Bestand neu aufbereitet werden):
+
+1. Mails ohne das Kennzeichen bleiben, wie sie sind. Im vermessenen Bestand waren das 73 Mails, bei denen sich nur Text oder Links geändert hätten; Text war dort keiner entfernt worden.
+2. Schon ausgezogene HTML-Anhänge und angehängte Mails behalten ihren alten Text.
+3. Mails mit `font:0/0 a` ohne Kennzeichen behalten ihren alten Text samt dem versteckten Teil. Neue Mails dieser Art werden erkannt.
+
+**Offene Antworten:** Das Zitat einer Antwort entsteht bei jedem Bau neu aus der Rohmail. Mit rc17 kann es deshalb mehr Text enthalten als vorher. War ein solcher Entwurf schon freigegeben, passt die Freigabe nicht mehr (`approval_stale`), er geht zurück auf `draft` und braucht eine neue Freigabe. Dasselbe gilt für den Rückweg.
+
+**Rückweg auf 0.3.0-rc16** (`postkauz-rc16.exe`; Skript: [abnahme_D25.md](abnahme_D25.md) Abschnitt 6): **kein Rückbau an Datenbank oder Konfiguration.** Schema 22 bleibt, es gibt keinen neuen Schlüssel in der Konfiguration. Zu beachten:
+
+1. **Neu aufbereitete Mails behalten ihren besseren Text**, rc16 lässt sie stehen. Mails, die rc16 danach spiegelt, bereitet rc17 nach dem nächsten Tausch nach.
+2. **`cleaned` und `cleanup_deferred` fehlen** in der Ausgabe von `sync --json`.
+3. **Aktionen:** A19 legt keine neue Herkunft an; die Prüfung aus 1.7c (keine Aktion `draft_update`/`draft_discard` offen) gilt weiter.
+
 ### 1.8 Zusammenspiel mit dem Audit-Export
 
 Beide Aufgaben vertragen sich: Der Audit-Export liest nur das Audit und schreibt Dateien an den zweiten Ort; der Dauer-Sync hält nur die Sperren der Konten. Richte den Export ein, wie im README („Daily audit export“) beschrieben, mit **denselben** Pfaden:

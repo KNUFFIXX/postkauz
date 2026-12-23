@@ -85,11 +85,11 @@ type ReprocessItem struct {
 	ID           int64
 	BlobSHA256   string
 	InternalDate time.Time
-	// Version: clean_version (-1 = noch keine Aufbereitung). PlainHTML: Der
-	// gespeicherte Klartext beginnt nach Leerraum wie HTML-Quelltext
-	// (plainHTMLCond, Vorauswahl für sanitize.PlainIsHTML; A05 Teil 3).
-	Version   int
-	PlainHTML bool
+	// Version: clean_version (-1 = noch keine Aufbereitung). Affected: Eine
+	// Änderung der Aufbereitung seit Stand 3 kann diese Nachricht betreffen
+	// (reprocessCond).
+	Version  int
+	Affected bool
 }
 
 // plainHTMLCond ist die Vorauswahl der Regel sanitize.PlainIsHTML in SQL
@@ -102,11 +102,18 @@ type ReprocessItem struct {
 const plainHTMLCond = `(lower(substr(ltrim(COALESCE(b.text_plain, ''), char(32,9,10,13)), 1, 5)) IN ('<html', '<head', '<body', '<meta', '<?xml')
 	OR lower(substr(ltrim(COALESCE(b.text_plain, ''), char(32,9,10,13)), 1, 9)) = '<!doctype')`
 
+// reprocessCond wählt für bodies b, was ab Stand 3 neu aufzubereiten ist:
+// Es wurde versteckter Text entfernt (Stand 5, A19: font-size:0 am Rahmen
+// verwarf auch lesbaren Text), oder der Klartext kann HTML-Quelltext sein
+// (Stand 4, A05). ReprocessCandidates und BumpCleanVersion benutzen dieselbe
+// Bedingung, sonst bliebe eine Nachricht zwischen beiden liegen.
+const reprocessCond = `(b.hidden_text = 1 OR ` + plainHTMLCond + `)`
+
 // ReprocessCandidates liefert bis zu limit Nachrichten des Kontos mit
 // Rohmail, deren clean_version kleiner als version ist.
 func (s *SQLite) ReprocessCandidates(ctx context.Context, accountID int64, version, limit int) ([]ReprocessItem, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.blob_sha256, m.internal_date, COALESCE(b.clean_version, -1),
-		COALESCE(`+plainHTMLCond+`, 0) FROM messages m
+		COALESCE(`+reprocessCond+`, 0) FROM messages m
 		LEFT JOIN bodies b ON b.message_id = m.id
 		WHERE m.account_id = ? AND m.blob_sha256 IS NOT NULL AND COALESCE(b.clean_version, -1) < ?
 		ORDER BY m.id LIMIT ?`, accountID, version, limit)
@@ -118,7 +125,7 @@ func (s *SQLite) ReprocessCandidates(ctx context.Context, accountID int64, versi
 	for rows.Next() {
 		var it ReprocessItem
 		var idate sql.NullInt64
-		if err := rows.Scan(&it.ID, &it.BlobSHA256, &idate, &it.Version, &it.PlainHTML); err != nil {
+		if err := rows.Scan(&it.ID, &it.BlobSHA256, &idate, &it.Version, &it.Affected); err != nil {
 			return nil, err
 		}
 		if idate.Valid {
@@ -129,19 +136,46 @@ func (s *SQLite) ReprocessCandidates(ctx context.Context, accountID int64, versi
 	return out, rows.Err()
 }
 
+// BumpPackage: so viele Nachrichten hebt BumpCleanVersion höchstens je
+// Transaktion (A19 Teil 2). Im Betrieb schreiben mehrere Sync-Prozesse in
+// dieselbe Datenbank; keiner soll lange auf die Schreibsperre warten.
+const BumpPackage = 5000
+
 // BumpCleanVersion hebt clean_version aller Nachrichten des Kontos mit
-// Stand from bis unter to auf to, deren Klartext nicht wie HTML beginnt
-// (plainHTMLCond), in einem UPDATE ohne Neuaufbereitung (A05 Teil 3: Ihr
-// Text bliebe gleich). Liefert die Zahl der gehobenen Nachrichten.
+// Stand from bis unter to auf to, auf die reprocessCond nicht zutrifft, ohne
+// Neuaufbereitung (ihr Text bliebe gleich). Gearbeitet wird nach ID in
+// Paketen von höchstens BumpPackage Zeilen, jedes in einer eigenen
+// Transaktion; ein Abbruch verliert nur das laufende Paket. Liefert die Zahl
+// der gehobenen Nachrichten.
 func (s *SQLite) BumpCleanVersion(ctx context.Context, accountID int64, from, to int) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE bodies AS b SET clean_version = ?
-		WHERE b.clean_version >= ? AND b.clean_version < ?
-		AND b.message_id IN (SELECT id FROM messages WHERE account_id = ? AND blob_sha256 IS NOT NULL)
-		AND NOT `+plainHTMLCond, to, from, to, accountID)
-	if err != nil {
-		return 0, err
+	const cond = `b.clean_version >= ? AND b.clean_version < ? AND NOT ` + reprocessCond
+	total, after := int64(0), int64(0)
+	for {
+		// Ende des nächsten Pakets lesend bestimmen (ohne Schreibsperre);
+		// das UPDATE prüft dieselbe Bedingung noch einmal.
+		var last sql.NullInt64
+		if err := s.db.QueryRowContext(ctx, `SELECT max(id) FROM (SELECT m.id AS id FROM messages m JOIN bodies b ON b.message_id = m.id
+			WHERE m.account_id = ? AND m.blob_sha256 IS NOT NULL AND m.id > ? AND `+cond+` ORDER BY m.id LIMIT ?)`,
+			accountID, after, from, to, BumpPackage).Scan(&last); err != nil {
+			return total, err
+		}
+		if !last.Valid {
+			return total, nil
+		}
+		res, err := s.db.ExecContext(ctx, `UPDATE bodies AS b SET clean_version = ?
+			WHERE b.message_id > ? AND b.message_id <= ? AND `+cond+`
+			AND b.message_id IN (SELECT id FROM messages WHERE account_id = ? AND blob_sha256 IS NOT NULL AND id > ? AND id <= ?)`,
+			to, after, last.Int64, from, to, accountID, after, last.Int64)
+		if err != nil {
+			return total, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return total, err
+		}
+		total += n
+		after = last.Int64
 	}
-	return res.RowsAffected()
 }
 
 // Reprocessed ist eine neu aufbereitete Nachricht. Body enthält die
