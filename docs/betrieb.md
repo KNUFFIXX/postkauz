@@ -355,6 +355,19 @@ Werte außerhalb der Grenzen halten jedes Kommando beim Start auf (`config: data
 1. **Aktionen:** A18 legt keine neue Herkunft an; die Prüfung aus 1.7c (keine Aktion `draft_update`/`draft_discard` offen) gilt weiter.
 2. Unter rc14 fehlen wieder die Sicherheitsfixes aus Go 1.27.4 und 1.27.5. Der Rückweg ist für den Notfall, kein Dauerzustand.
 
+### 1.7j Gmail-Vorlagen und Rückweg von 0.3.0-rc16 auf 0.3.0-rc15 (A16)
+
+0.3.0-rc16 erkennt Gmail-Vorlagen und zählt sie nicht mehr als Entwürfe. Einzustellen ist nichts. `sync --watch` fragt je Gmail-Konto höchstens alle 6 Stunden, ein einzelner `sync` jedes Mal. Was zuletzt herauskam, zeigt `postkauz.exe doctor` je Konto in der Zeile `Gmail templates: …`.
+
+- **`last result auth` oder ein anderer Fehler:** Der Sync läuft trotzdem weiter. Nach 48 Stunden ohne Erfolg zählen Vorlagen wieder als Entwürfe, wie vor rc16.
+- **Hinweis „Gmail names no templates any more …“:** Google hat das interne Kennzeichen vermutlich geändert. Es geht nichts verloren, Vorlagen zählen dann wieder als Entwürfe.
+
+**Rückweg auf 0.3.0-rc15** (`postkauz-rc15.exe`; Skript: [abnahme_D24.md](abnahme_D24.md) Abschnitt 6): **kein Rückbau an Datenbank oder Konfiguration.** Schema 22 bleibt, es gibt keinen neuen Schlüssel in der Konfiguration. Zu beachten:
+
+1. **Der Vermerk über Vorlagen bleibt in der Datenbank**, rc15 beachtet ihn nicht. Vorlagen zählen dort wieder als Entwürfe.
+2. **`is:template` ist unter rc15 ein Eingabefehler** (auch über MCP).
+3. **Aktionen:** A16 legt keine neue Herkunft an; die Prüfung aus 1.7c (keine Aktion `draft_update`/`draft_discard` offen) gilt weiter.
+
 ### 1.8 Zusammenspiel mit dem Audit-Export
 
 Beide Aufgaben vertragen sich: Der Audit-Export liest nur das Audit und schreibt Dateien an den zweiten Ort; der Dauer-Sync hält nur die Sperren der Konten. Richte den Export ein, wie im README („Daily audit export“) beschrieben, mit **denselben** Pfaden:

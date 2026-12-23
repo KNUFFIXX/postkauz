@@ -4,7 +4,26 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); Versionier
 
 ## [Unreleased]
 
-### 0.3.0-rc15 (in Arbeit) – Auftrag A18 „Go 1.27.5“
+### 0.3.0-rc16 (in Arbeit) – Auftrag A16 „Gmail-Vorlagen erkennen“
+
+Auftrag A16 (23.12.2026, Zweig `claude/a16-gmail-vorlagen`, Basis `main` `8175bfb`). Kein Schema-Upgrade (Schema 22), keine neue Abhängigkeit, keine neue Operation, kein neues MCP-Werkzeug, kein neuer Konfigurationsschlüssel, keine neue Ausnahme zu ADR-009; go-imap bleibt auf beta.8. Neu: ADR-011. Entschiedene Frage 111 (Einspruch bis zum Merge). Haltepunkt: Gegenprüfung, danach Abnahme D24 nach Entscheid des Betreibers ([abnahme_D24.md](docs/abnahme_D24.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7j. Prüfläufe und Prüfsummen des Builds stehen im PR.
+
+#### Added
+
+- **Gmail-Vorlagen erkennen:** Der Sync fragt Gmail-Konten nach ihren Vorlagen, auf einer eigenen kurzen Verbindung und nur lesend (ADR-011). `sync` fragt jedes Mal, `sync --watch` höchstens alle 6 Stunden je Konto. Scheitert die Abfrage, gilt der letzte Stand 48 Stunden; der Sync läuft weiter.
+- **`template: true`** in `mail_search`, `mail_get_message` und `mail_get_thread`, in der CLI `[template]`; Suche **`is:template`**.
+- **`doctor`** nennt je Gmail-Konto Zeitpunkt und Ergebnis der Abfrage, Treffer am Server und geltende Vorlagen (`gmail_templates`).
+- **Abnahme D24** ([abnahme_D24.ps1](docs/abnahme_D24.ps1), [abnahme_D24.md](docs/abnahme_D24.md)).
+
+#### Changed
+
+- **`is:draft` zeigt bekannte Vorlagen nicht mehr.** `in:drafts` zeigt sie weiter, `-is:draft` ebenfalls.
+
+#### Fixed
+
+- **Vorlage mit gleichem Betreff hielt einen Entwurf offen:** Eine jüngere Gmail-Vorlage galt als weiterbearbeitete Fassung, der Entwurf wurde `taken_over` und blieb offen. Bekannte Vorlagen zählen dort nicht mehr. Nachrichten mit Empfänger gelten nie als Vorlage.
+
+### 0.3.0-rc15 – Auftrag A18 „Go 1.27.5“
 
 Auftrag A18 (22.12.2026, Zweig `claude/a18-go-1-27-5`, Basis `main` `02c5f2b`). Am Verhalten des Programms ändert sich nichts. Kein Schema-Upgrade (Schema 22), keine Änderung an den Abhängigkeiten, keine neue Ausnahme zu ADR-009. Entschiedene Frage 110 (Einspruch bis zum Merge). Haltepunkt: Gegenprüfung, danach Abnahme D23 nach Entscheid des Betreibers ([abnahme_D23.md](docs/abnahme_D23.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7i. Prüfläufe und Prüfsummen des Builds stehen im PR.
 

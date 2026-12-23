@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"time"
 
 	"github.com/KNUFFIXX/postkauz/internal/audit"
 	"github.com/KNUFFIXX/postkauz/internal/store"
@@ -123,11 +124,11 @@ func (s *Service) Discard(ctx context.Context, r DiscardRequest) (DiscardResult,
 			// Die Kopie ist schon weg: schließen ohne Aktion. A12 Teil 1
 			// (b): außer der Mensch hat sie weiterbearbeitet oder sie ist
 			// nur umgezogen (noch nicht vermerkt).
-			if err := liveCopyCheck(x, d); err != nil {
+			if err := liveCopyCheck(x, d, now); err != nil {
 				return err
 			}
 		default:
-			if err := liveCopyCheck(x, d); err != nil {
+			if err := liveCopyCheck(x, d, now); err != nil {
 				return err
 			}
 			if cs, err = ownCopiesFor(x, d); err != nil {
@@ -203,8 +204,8 @@ func (s *Service) Discard(ctx context.Context, r DiscardRequest) (DiscardResult,
 // Transaktion zurück); den neuen Stand schreibt der nächste Lauf.
 // Weiterbearbeitete Fassung oder andere Übernahme → copy_changed; noch
 // nicht vermerkter Umzug → draft_changed.
-func liveCopyCheck(x *store.DraftTx, d store.Draft) error {
-	cc, err := checkCopy(x, d)
+func liveCopyCheck(x *store.DraftTx, d store.Draft, now time.Time) error {
+	cc, err := checkCopy(x, d, now)
 	switch {
 	case err != nil:
 		return err

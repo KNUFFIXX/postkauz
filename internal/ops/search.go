@@ -22,6 +22,8 @@ type SearchRepo interface {
 	// eigene Adressen (für is:scheduled).
 	MessageRoles(ctx context.Context, ids []int64) (map[int64][]string, error)
 	ScheduledAt(ctx context.Context, ids []int64, notBefore time.Time) (map[int64]time.Time, error)
+	// A16: welche davon jetzt als Gmail-Vorlage gelten.
+	TemplatesAmong(ctx context.Context, ids []int64, now time.Time) (map[int64]bool, error)
 	OwnAddrs(ctx context.Context, accountID int64) ([]store.OwnAddr, error)
 }
 
@@ -48,8 +50,10 @@ type SearchHitOutput struct {
 	// ist, was die Rolle sent trägt (A10 Teil 3).
 	Roles []string `json:"roles"`
 	// ScheduledFor: im Mailprogramm zum Senden geplant, noch nicht gesendet.
-	ScheduledFor string  `json:"scheduled_for,omitempty"`
-	Score        float64 `json:"score"`
+	ScheduledFor string `json:"scheduled_for,omitempty"`
+	// Template: bekannte Gmail-Vorlage (A16), kein Entwurf.
+	Template bool    `json:"template,omitempty"`
+	Score    float64 `json:"score"`
 	// Cursor ist die Position nach diesem Treffer: Mit ihm setzt eine
 	// Folgeanfrage genau dahinter fort (auch mitten in einer NDJSON-Liste).
 	Cursor string `json:"cursor"`
@@ -96,6 +100,7 @@ const searchOutputSchema = `{
       "tags": {"type": "array", "items": {"type": "string"}},
       "roles": {"type": "array", "items": {"type": "string"}, "description": "roles of the mailboxes holding the message, sorted (sent = sent; import = imported folder)"},
       "scheduled_for": {"type": "string", "format": "date-time", "description": "scheduled in the mail client for this time; not sent yet"},
+      "template": {"type": "boolean", "description": "true: a Gmail template, not a draft; left out otherwise"},
       "cursor": {"type": "string"}},
       "required": ["id", "account", "from", "subject", "snippet", "flags", "has_attachments", "has_photos", "deleted_remote", "remote_status", "tags", "roles", "score", "cursor"]}},
     "total": {"type": "integer"}, "next_cursor": {"type": "string"},
@@ -256,11 +261,18 @@ func runSearch(ctx context.Context, accounts AccountRepo, repo SearchRepo, in se
 	if err != nil {
 		return SearchOutput{}, err
 	}
+	// Dasselbe „jetzt" wie die Suche, damit is:template und template
+	// zusammenpassen.
+	templates, err := repo.TemplatesAmong(ctx, ids, params.Now)
+	if err != nil {
+		return SearchOutput{}, err
+	}
 	for _, h := range res.Hits {
 		c := search.Cursor{Fingerprint: fp, Now: params.Now.UnixMilli(), Score: h.Score, ID: h.ID}
 		o := SearchHitOutput{ID: h.ID, Account: h.Account, ThreadID: h.ThreadID, Date: rfc3339(h.Date), From: h.From,
 			Subject: h.Subject, Snippet: h.Snippet, Flags: []string{}, HasAttachments: h.HasAttachments,
-			HasPhotos: h.HasPhotos, DeletedRemote: h.DeletedRemote, RemoteStatus: h.RemoteStatus, Tags: h.Tags, Score: h.Score, Cursor: c.Encode()}
+			HasPhotos: h.HasPhotos, DeletedRemote: h.DeletedRemote, RemoteStatus: h.RemoteStatus, Tags: h.Tags,
+			Template: templates[h.ID], Score: h.Score, Cursor: c.Encode()}
 		if o.Tags == nil {
 			o.Tags = []string{}
 		}

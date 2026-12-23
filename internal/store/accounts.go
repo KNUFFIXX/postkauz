@@ -297,6 +297,10 @@ func (s *SQLite) RemoveAccount(ctx context.Context, id int64, force bool) (err e
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("%w: id %d", ErrAccountNotFound, id)
 	}
+	// Vermerk über Gmail-Vorlagen (A16): Konto-IDs können wiederkehren.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM meta WHERE key = ?`, templateKey(id)); err != nil {
+		return fmt.Errorf("store: delete template note: %w", err)
+	}
 	return tx.Commit()
 }
 

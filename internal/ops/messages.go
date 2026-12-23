@@ -22,6 +22,8 @@ type MessageRepo interface {
 	// Nachrichten (internal/store/scheduled.go).
 	MessageRoles(ctx context.Context, ids []int64) (map[int64][]string, error)
 	ScheduledAt(ctx context.Context, ids []int64, notBefore time.Time) (map[int64]time.Time, error)
+	// A16: welche davon jetzt als Gmail-Vorlage gelten.
+	TemplatesAmong(ctx context.Context, ids []int64, now time.Time) (map[int64]bool, error)
 	MessageIDsByHeader(ctx context.Context, accountID int64, messageID string) ([]int64, error)
 	MessageBody(ctx context.Context, id int64) (store.Body, error)
 	ThreadByID(ctx context.Context, id int64) (store.Thread, []store.ThreadMessage, error)
@@ -91,7 +93,9 @@ type MessageOutput struct {
 	InternalDate string          `json:"internal_date,omitempty"`
 	// ScheduledFor: Die Nachricht ist im Mailprogramm zum Senden geplant
 	// und noch nicht gesendet (A10 Teil 3; Termin = INTERNALDATE).
-	ScheduledFor   string   `json:"scheduled_for,omitempty"`
+	ScheduledFor string `json:"scheduled_for,omitempty"`
+	// Template: bekannte Gmail-Vorlage (A16), kein Entwurf.
+	Template       bool     `json:"template,omitempty"`
 	Size           int64    `json:"size"`
 	Flags          []string `json:"flags"` // seen, flagged, answered, draft
 	Keywords       []string `json:"keywords"`
@@ -168,6 +172,7 @@ func MessagesGet(accounts AccountRepo, msgs MessageRepo, blobs BlobReader) Opera
     "tags": {"type": "array", "items": {"type": "string"}, "description": "local tags (tag add)"},
     "pending_flags": {"type": "boolean", "description": "a change by mark is in the archive but not yet on the server"},
     "scheduled_for": {"type": "string", "format": "date-time", "description": "scheduled in the mail client for this time; not sent yet"},
+    "template": {"type": "boolean", "description": "true: a Gmail template, not a draft; left out otherwise"},
     "mailboxes": {"type": "array", "items": {"type": "object", "properties": {
       "mailbox": {"type": "string"}, "role": {"type": "string"}, "uid": {"type": "integer"}},
       "required": ["mailbox", "role", "uid"]}},
@@ -267,6 +272,11 @@ func MessagesGet(accounts AccountRepo, msgs MessageRepo, blobs BlobReader) Opera
 			if at, ok := sched[m.ID]; ok {
 				out.ScheduledFor = rfc3339(at)
 			}
+			templates, err := msgs.TemplatesAmong(ctx, []int64{m.ID}, time.Now())
+			if err != nil {
+				return nil, err
+			}
+			out.Template = templates[m.ID]
 			if in.Headers {
 				if m.BlobSHA256 != "" {
 					h, err := readHeaders(blobs, m.BlobSHA256)

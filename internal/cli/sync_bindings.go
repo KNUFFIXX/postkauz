@@ -566,6 +566,9 @@ func renderShow(w io.Writer, out any) error {
 		// A10 Teil 3: geplant, nicht gesendet.
 		fmt.Fprintf(tw, "scheduled:\t%s (scheduled in the mail client; not sent yet)\n", o.ScheduledFor)
 	}
+	if o.Template {
+		fmt.Fprintf(tw, "template:\tyes (Gmail template, not a draft)\n") // A16
+	}
 	fmt.Fprintf(tw, "from:\t%s\n", termLine(o.From))
 	fmt.Fprintf(tw, "to:\t%s\n", termLine(addrList(o.To)))
 	if cc := addrList(o.Cc); cc != "" {
@@ -719,7 +722,7 @@ func renderThread(w io.Writer, out any) error {
 		if m.HasPhotos {
 			flags = strings.Trim(flags+",photo", ",")
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", m.ID, m.Date, termLine(m.From), termLine(m.Subject)+stateMarks(m.Roles, m.ScheduledFor), flags)
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", m.ID, m.Date, termLine(m.From), termLine(m.Subject)+stateMarks(m.Roles, m.ScheduledFor, m.Template), flags)
 	}
 	if err := tw.Flush(); err != nil {
 		return err

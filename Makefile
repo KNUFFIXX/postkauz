@@ -127,6 +127,8 @@ guard:
 	@# ADR-007: go-imap bleibt auf v2.0.0-beta.8 gepinnt; ein Wechsel nur über einen ADR.
 	@grep -Eq '^[[:space:]]*github.com/emersion/go-imap/v2 v2\.0\.0-beta\.8$$' go.mod || { \
 	  echo "guard: github.com/emersion/go-imap/v2 must stay pinned to v2.0.0-beta.8 (ADR-007)"; exit 1; }
+	@# ADR-011 (A16): rohe IMAP-Kommandos nur in der Vorlagen-Abfrage.
+	@sh scripts/guard-templates.sh
 	@# Windows-Skripte (Aufgabe für den Audit-Export, Beispiel-Hooks seit S2.4,
 	@# Abnahme-Skripte in docs/ seit dem Merge von T1c):
 	@# UTF-8 mit BOM (Windows PowerShell 5.1), Inhalt nur ASCII.

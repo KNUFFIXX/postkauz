@@ -32,7 +32,9 @@ type ThreadMessageOutput struct {
 	// Teil 3).
 	Roles        []string `json:"roles"`
 	ScheduledFor string   `json:"scheduled_for,omitempty"`
-	Snippet      string   `json:"snippet"`
+	// Template: bekannte Gmail-Vorlage (A16), kein Entwurf.
+	Template bool   `json:"template,omitempty"`
+	Snippet  string `json:"snippet"`
 	// Text ist der neue Text ohne Zitate (nur mit text=true).
 	Text              *string `json:"text,omitempty"`
 	HiddenTextRemoved bool    `json:"hidden_text_removed,omitempty"`
@@ -99,6 +101,7 @@ func ThreadsGet(msgs MessageRepo) Operation {
       "has_attachments": {"type": "boolean", "description": "Content-Disposition attachment only; photos from phone apps often come inline, see has_photos"}, "has_photos": {"type": "boolean", "description": "at least one photo, inline or attached (not a logo or icon)"}, "deleted_remote": {"type": "boolean"}, "remote_status": {"type": "string", "enum": ["present", "imported_only", "deleted_remote"]}, "snippet": {"type": "string"},
       "roles": {"type": "array", "items": {"type": "string"}, "description": "roles of the mailboxes holding the message (sent = sent)"},
       "scheduled_for": {"type": "string", "format": "date-time", "description": "scheduled in the mail client for this time; not sent yet"},
+      "template": {"type": "boolean", "description": "true: a Gmail template, not a draft; left out otherwise"},
       "text": {"type": "string"}, "hidden_text_removed": {"type": "boolean"}, "alternative_mismatch": {"type": "boolean"},
       "truncated": {"type": "boolean"}},
       "required": ["id", "from", "subject", "flags", "has_attachments", "has_photos", "deleted_remote", "remote_status", "roles", "snippet"]}},
@@ -179,10 +182,14 @@ func ThreadsGet(msgs MessageRepo) Operation {
 			if err != nil {
 				return nil, err
 			}
+			templates, err := msgs.TemplatesAmong(ctx, ids, time.Now())
+			if err != nil {
+				return nil, err
+			}
 			for _, m := range list {
 				tm := ThreadMessageOutput{ID: m.ID, Date: rfc3339(m.Date), From: m.From, Subject: m.Subject, Flags: []string{},
 					HasAttachments: m.HasAttachments, HasPhotos: m.HasPhotos, DeletedRemote: m.DeletedRemote, RemoteStatus: m.RemoteStatus, Snippet: m.Snippet,
-					Roles: roles[m.ID]}
+					Roles: roles[m.ID], Template: templates[m.ID]}
 				if tm.Roles == nil {
 					tm.Roles = []string{}
 				}

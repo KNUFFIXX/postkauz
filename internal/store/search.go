@@ -223,8 +223,12 @@ func filterSQL(f search.Filter, p SearchParams) (string, []any) {
 			b, _ := json.Marshal(own)
 			return scheduledSearchSQL, []any{p.Now.Add(ScheduledLead).UnixMilli(), string(b)}
 		case "draft":
-			// A10 Teil 3 (B3): \Draft oder in einem Entwürfe-Ordner.
-			return `(m.flag_draft = 1 OR ` + DraftsFolderSQL + `)`, nil
+			// A10 Teil 3 (B3): \Draft oder in einem Entwürfe-Ordner; seit A16
+			// ohne die bekannten Gmail-Vorlagen.
+			return `((m.flag_draft = 1 OR ` + DraftsFolderSQL + `) AND NOT ` + templateSQL + `)`, []any{templateSince(p.Now)}
+		case "template":
+			// A16: bekannte Gmail-Vorlage (templates.go).
+			return templateSQL, []any{templateSince(p.Now)}
 		}
 		return map[string]string{"unread": `m.flag_seen = 0`, "read": `m.flag_seen = 1`, "flagged": `m.flag_flagged = 1`,
 			"answered": `m.flag_answered = 1`}[f.Value], nil

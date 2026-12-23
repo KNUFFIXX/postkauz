@@ -274,12 +274,12 @@ func copyStateRaw(x *store.DraftTx, d store.Draft) (copyCheck, error) {
 // Fassung (editedInDrafts), ist der Entwurf taken_over (Via
 // edited_elsewhere, EditedID). Benutzt von refreshRemote, PushCheck,
 // Update, Discard und Supersede.
-func checkCopy(x *store.DraftTx, d store.Draft) (copyCheck, error) {
+func checkCopy(x *store.DraftTx, d store.Draft, now time.Time) (copyCheck, error) {
 	cc, err := copyStateRaw(x, d)
 	if err != nil || cc.State != RemoteMissing || cc.noMailbox {
 		return cc, err
 	}
-	id, err := editedInDrafts(x, d)
+	id, err := editedInDrafts(x, d, now)
 	if err != nil {
 		return copyCheck{}, err
 	}
@@ -321,7 +321,7 @@ func (s *Service) tryMove(x *store.DraftTx, d *store.Draft, cc copyCheck, now ti
 		return false, nil
 	}
 	if d.RemoteState == RemoteTakenOver {
-		if id, err := editedInDrafts(x, *d); err != nil || id > 0 {
+		if id, err := editedInDrafts(x, *d, now); err != nil || id > 0 {
 			return false, err
 		}
 	}
@@ -439,7 +439,7 @@ func (s *Service) PushCheck(ctx context.Context, id int64) (d store.Draft, state
 		if !Pending(d, now) {
 			return nil
 		}
-		cc, err := checkCopy(x, d)
+		cc, err := checkCopy(x, d, now)
 		if err != nil {
 			return err
 		}

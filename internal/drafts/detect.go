@@ -926,7 +926,7 @@ func (s *Service) refreshRemote(ctx context.Context, accountID int64, rep *Check
 				state, err = s.refreshMissing(x, &d, now)
 				return err
 			}
-			cc, err := checkCopy(x, d)
+			cc, err := checkCopy(x, d, now)
 			if err != nil {
 				return err
 			}
@@ -986,7 +986,7 @@ func (s *Service) refreshMissing(x *store.DraftTx, d *store.Draft, now time.Time
 		}
 		return "", s.remoteEvent(x, *d, ReasonPresent, now, map[string]any{"remote": RemotePushed, "via": ViaAtUID})
 	}
-	cc, err := checkCopy(x, *d)
+	cc, err := checkCopy(x, *d, now)
 	if err != nil {
 		return "", err
 	}

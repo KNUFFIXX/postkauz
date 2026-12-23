@@ -407,7 +407,7 @@ func (s *Service) UpdateHold(ctx context.Context, id int64, c Content, expect st
 		if d.RemoteState == RemoteTakenOver || d.RemoteState == RemoteMissing {
 			// A12 Teil 1 (d): Ist die Kopie nur umgezogen (noch nicht
 			// vermerkt), wird sie nachgeführt und die Änderung geht weiter.
-			cc, err := checkCopy(x, d)
+			cc, err := checkCopy(x, d, now)
 			if err != nil {
 				return err
 			}
@@ -424,7 +424,7 @@ func (s *Service) UpdateHold(ctx context.Context, id int64, c Content, expect st
 		}
 		// E6: Ist die zuletzt abgelegte Kopie laut Spiegel noch unverändert
 		// da? Sonst hat der Mensch im Mailclient übernommen (S2.5).
-		if cc, err := checkCopy(x, d); err != nil {
+		if cc, err := checkCopy(x, d, now); err != nil {
 			return err
 		} else if cc.State != "" {
 			res.Draft, res.From, res.To = d, from, from
