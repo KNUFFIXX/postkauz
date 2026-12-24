@@ -81,3 +81,9 @@ Kontaktnamen stehen nie in: Datenbank und Suchindex, Audit samt Export, Log, Ent
 - Wie viele Mails der Kontaktname ändert, ist nicht gemessen; auch nicht, wie viele Adressen mehrdeutig sind. Sind es viele, reicht die Regel aus Teil 1 (d) nicht und es braucht einen Vorrang.
 - Der Aufbau eines echten Google-Exports ist aus Beschreibung und Erfahrung angenommen, nicht an einer echten Datei geprüft, auch nicht, ob Fotos eingebettet oder verlinkt sind. Teil C zeigt es.
 - Ob Agenten den Hinweis aus Teil 2 (d) immer befolgen, lässt sich nicht erzwingen. Schreibt ein Agent den Kontaktnamen selbst in einen Entwurf, sieht der Betreiber das vor dem Senden.
+
+## 5 Nachbesserung 1 nach der Gegenprüfung (24.12.2026)
+
+- **Strenger als Teil 2 (b2):** Stehen in einem Teil mehrere zählende `<` mit verschiedenen Adressen, entfällt der Teil. Nach dem Wortlaut oben hätte die letzte gegolten; aus `X <x@evil.invalid> <anna@example.org>` wäre eine Mail von Anna geworden, aus zwei Antwortadressen mit Semikolon eine falsche Mischung aus Name und Adresse.
+- Unsichtbare Zeichen in der Adresse, Antworten auf alte Mails mit kaputtem Kopf und die Länge von `ae`/`oe` in der Suche stehen jetzt in der Doku; das Programm verhält sich dort unverändert.
+- D26: Löschen der Kontaktdatei mit fünf Versuchen, C.6 zählt kurze Namen wie die Suche.

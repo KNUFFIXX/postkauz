@@ -18,11 +18,11 @@ Auftrag A20 (24.12.2026, Zweig `claude/a20-kontaktnamen`, Basis `main` `fcc8996`
 #### Changed
 
 - **`contacts/` ist gesperrt:** als Anhang (`attach_denied`) und als Ziel von `attach save` (`contacts_dir`).
-- **`Sender` und `Reply-To` in kaputten Köpfen** lesen sich strenger; die Antwortadresse solcher Mails kann sich dadurch ändern. Der Bestand wird nicht neu aufbereitet.
+- **`Sender` und `Reply-To` in kaputten Köpfen** lesen sich strenger; die Antwortadresse solcher Mails kann sich dadurch ändern. Der gespeicherte Bestand wird nicht neu aufbereitet; eine Antwort liest die Rohmail neu und nimmt auch bei alten Mails die neue Regel.
 
 #### Fixed
 
-- **Falscher Absender bei kaputtem Kopf:** Aus `anna@example.org <x@evil.invalid>` wurde `anna@example.org`, wenn sich der Kopf nicht nach Vorschrift lesen ließ. Jetzt zählt die Adresse in den spitzen Klammern; ist sie nicht eindeutig, bleibt der Absender leer.
+- **Falscher Absender bei kaputtem Kopf:** Aus `anna@example.org <x@evil.invalid>` wurde `anna@example.org`, wenn sich der Kopf nicht nach Vorschrift lesen ließ. Jetzt zählt die Adresse in den spitzen Klammern; ist sie nicht eindeutig (auch bei zwei Klammern mit verschiedenen Adressen), bleibt der Absender leer.
 
 ### 0.3.0-rc17 (in Arbeit) – Auftrag A19 „Schriftgröße 0 außen, lesbar innen“
 

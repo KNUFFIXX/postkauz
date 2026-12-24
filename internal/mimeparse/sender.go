@@ -23,7 +23,8 @@ var wholeAddrRe = regexp.MustCompile(`^` + addrRe.String() + `$`)
 //     gilt bis zum Ende. Klammern zählen verschachtelt.
 //   - Steht in einem Teil ein „<“ außerhalb von geschlossenem "…" oder (…),
 //     gilt der Inhalt nach dem letzten davon, und er muss ganz eine Adresse
-//     sein.
+//     sein. Steht nach einem früheren „<“ etwas anderes mit „@“, ist offen,
+//     welche Adresse gemeint ist.
 //   - Ohne „<“ muss es genau eine Adresse sein, ohne Anführungszeichen und
 //     ohne ein weiteres „@“.
 //
@@ -35,23 +36,16 @@ func (m *Message) brokenSenders(field, v string) []Address {
 	for _, end := range append(commas, len(v)) {
 		part, first := v[start:end], start
 		start = end + 1
-		last := -1
+		var inner []string
 		for _, a := range angles {
 			if a >= first && a < end {
-				last = a - first
+				inner = append(inner, inAngle(part[a-first+1:]))
 			}
 		}
 		addr := ""
-		if last >= 0 {
-			addr = part[last+1:]
-			if i := strings.IndexByte(addr, '>'); i >= 0 {
-				addr = addr[:i]
-			}
-			addr = strings.TrimSpace(addr)
-			if len(addr) > 7 && strings.EqualFold(addr[:7], "mailto:") {
-				addr = addr[7:]
-			}
-			if !wholeAddrRe.MatchString(addr) {
+		if len(inner) > 0 {
+			addr = inner[len(inner)-1]
+			if !wholeAddrRe.MatchString(addr) || !sameAddr(inner, addr) {
 				continue
 			}
 		} else if addr = onlyAddr(part); addr == "" {
@@ -64,6 +58,29 @@ func (m *Message) brokenSenders(field, v string) []Address {
 		out = append(out, Address{Name: m.decodeText(field, name), Address: addr})
 	}
 	return out
+}
+
+// inAngle ist der Inhalt nach einem „<“ bis „>“ oder zum Ende, ohne
+// „mailto:“. Weitere „<“ direkt davor zählen nicht („<<a@example.org>“).
+func inAngle(s string) string {
+	if i := strings.IndexByte(s, '>'); i >= 0 {
+		s = s[:i]
+	}
+	s = strings.TrimSpace(strings.TrimLeft(s, "< \t"))
+	if len(s) > 7 && strings.EqualFold(s[:7], "mailto:") {
+		s = s[7:]
+	}
+	return s
+}
+
+// sameAddr meldet, ob jeder Eintrag mit „@“ dieselbe Adresse ist wie addr.
+func sameAddr(inner []string, addr string) bool {
+	for _, s := range inner {
+		if strings.Contains(s, "@") && mailaddr.Lower(s) != mailaddr.Lower(addr) {
+			return false
+		}
+	}
+	return true
 }
 
 // onlyAddr ist die einzige Adresse eines Teils ohne „<“, sonst "".
