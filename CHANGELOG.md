@@ -4,7 +4,21 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); Versionier
 
 ## [Unreleased]
 
-### 0.3.0-rc18 (in Arbeit) – Auftrag A20 „Kontaktname statt Absendername“
+### 0.3.0-rc19 (in Arbeit) – Nachbesserung zu A20
+
+#### Added
+
+- **Abnahme D27** ([abnahme_D27.ps1](docs/abnahme_D27.ps1), [abnahme_D27.md](docs/abnahme_D27.md)), wie D26 mit neuen Versionen.
+
+#### Fixed
+
+- **Falscher Absender bei gebauten kaputten Köpfen:** Ein einzelnes Anführungszeichen im Namen verschob die Paare; aus `Meier 24" <"x,anna@example.org,y"@evil.invalid>` wurde `anna@example.org`. Eine Domain, die hinter Leerraum oder Kommentar weitergeht (`anna@example.org (x) .evil.invalid`), wurde abgeschnitten gelesen. Der Rückfall setzt rohe Umlaute jetzt zuerst um und liest den Kopf noch einmal nach Vorschrift; scheitert auch das, nimmt er nur drei enge Formen an ([sicherheit.md](docs/sicherheit.md), „Kaputte Köpfe“), sonst bleibt der Absender leer.
+
+#### Changed
+
+- **Namen in Köpfen mit rohem Umlaut** sind vollständiger: `Müller, Hans <…>` hieß bisher nur „Hans“, `Müller <Firma> <…>` nur „Müller“. Kommentare in runden Klammern fallen dagegen weg.
+
+### 0.3.0-rc18 – Auftrag A20 „Kontaktname statt Absendername“
 
 Auftrag A20 (24.12.2026, Zweig `claude/a20-kontaktnamen`, Basis `main` `fcc8996`). Kein Schema-Upgrade (Schema 22), keine neue Abhängigkeit, keine neue Operation, kein neues MCP-Werkzeug, kein neuer Konfigurationsschlüssel, keine neue Ausnahme zu ADR-009. Entschiedene Frage 113 (Einspruch bis zum Merge). Haltepunkt: Gegenprüfung, danach Abnahme D26 nach Entscheid des Betreibers ([abnahme_D26.md](docs/abnahme_D26.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7l. Prüfläufe und Prüfsummen des Builds stehen im PR.
 

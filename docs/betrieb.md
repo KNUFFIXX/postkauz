@@ -413,6 +413,8 @@ Werte außerhalb der Grenzen halten jedes Kommando beim Start auf (`config: data
 2. **Anhang-Sperre:** rc17 kennt die Sperre für `contacts/` nicht. Liegt `attach_dir` über dem Datenordner, schützt dort nur die allgemeine Regel für den Datenordner. Ist `attach_dir` der Datenordner selbst, die Kontaktdatei vor dem Rückweg löschen.
 3. **Aktionen:** A20 legt keine neue Herkunft an; die Prüfung aus 1.7c (keine Aktion `draft_update`/`draft_discard` offen) gilt weiter.
 
+**Rückweg von 0.3.0-rc19 auf 0.3.0-rc18** (`postkauz-rc18.exe`; Skript: [abnahme_D27.md](abnahme_D27.md) Abschnitt 6): **nichts zu tun.** Kontaktdatei und Datenbank bleiben, rc18 liest nur kaputte Absenderköpfe weniger streng.
+
 ### 1.8 Zusammenspiel mit dem Audit-Export
 
 Beide Aufgaben vertragen sich: Der Audit-Export liest nur das Audit und schreibt Dateien an den zweiten Ort; der Dauer-Sync hält nur die Sperren der Konten. Richte den Export ein, wie im README („Daily audit export“) beschrieben, mit **denselben** Pfaden:
