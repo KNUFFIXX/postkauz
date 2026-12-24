@@ -198,6 +198,11 @@ func TestConcurrentCalls(t *testing.T) {
 	dir := t.TempDir()
 	put(t, dir, "demo", card1("FN:Anna", "EMAIL:a@example.org"))
 	s := New(dir, nil)
+	// Eine gute Fassung vorab: Ohne sie zeigt der erste Aufruf keinen Namen,
+	// wenn die Datei genau zwischen Lstat und Open wechselt (gewollt).
+	if n := s.View().Name("demo", "a@example.org"); n != "Anna" {
+		t.Fatalf("name = %q", n)
+	}
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
