@@ -1,10 +1,9 @@
 package mimeparse
 
 import (
+	"net/mail"
 	"regexp"
 	"strings"
-
-	"github.com/KNUFFIXX/postkauz/internal/mailaddr"
 )
 
 // senderFields sind die Köpfe, deren Rückfall streng liest (brokenSenders).
@@ -12,155 +11,95 @@ import (
 // „a@example.org; b@example.org“ auch die erste Adresse verloren.
 var senderFields = map[string]bool{"from": true, "sender": true, "reply-to": true}
 
-var wholeAddrRe = regexp.MustCompile(`^` + addrRe.String() + `$`)
+// Formen des Rückfalls. Jede beschreibt den ganzen Kopf (oder den ganzen
+// Teil einer Liste); Gruppe 1 ist der Name, Gruppe 2 die Adresse.
+var (
+	senderAddr = `(` + addrRe.String() + `)`
+	// Das einzige „@“ gehört zur Adresse direkt hinter einem „<“. Dahinter
+	// darf weder eine zweite spitze Klammer noch das Ende von "…", (…) oder
+	// einer Gruppe folgen: Dann stand die Adresse nur im Namen
+	// (`"Anna <anna@example.org>" <MAILER-DAEMON>`).
+	angleRe = regexp.MustCompile(`(?s)^([^@]*)<\s*(?i:mailto:)?` + senderAddr + `\s*(?:>(?:[^@<:)"\\]|\([^()@\\]*\))*)?$`)
+	// Das einzige „@“ gehört zu einer Adresse ohne „<“; dahinter steht
+	// höchstens ein Kommentar. Davor kein „.“, „)“ oder „"“: Dort ginge der
+	// lokale Teil weiter (`x.(c)anna@example.org`).
+	bareRe = regexp.MustCompile(`(?s)^((?:[^@]*[^@.)"\s]\s)?\s*)` + senderAddr + `\s*(?:\([^()@]*\)?)?[\s;,.]*$`)
+	// „@“ auch im Namen, aber nichts darin, was trennt oder schützt.
+	atNameRe = regexp.MustCompile(`(?s)^([^"(),;:<>\\]*)<\s*(?i:mailto:)?` + senderAddr + `\s*>\s*$`)
+	// Ein Teil einer Liste.
+	partRe = regexp.MustCompile(`(?s)^\s*("[^"@<>()\\]*"|[^"@<>()\\]*)\s*<+\s*` + senderAddr + `\s*>+\s*$`)
+	textRe = regexp.MustCompile(`^[^"@<>()\\]*$`)
+	// Ein kodiertes Wort mit „@“ und Trennzeichen: Es ist ein Name, die
+	// Listenform und net/mail läsen eine Adresse heraus
+	// (`=?utf-8?Q?x_,anna@example.org,_y?= <x@evil.invalid>`).
+	encodedRe = regexp.MustCompile(`=\?[^?\s]+\?[bBqQ]\?[^?]*(?:@[^?]*[,;:<>]|[,;:<>][^?]*@)`)
+	soloRe    = regexp.MustCompile(`^()\s*` + senderAddr + `\s*$`)
+)
 
 // brokenSenders liest Absender aus einem Kopf, den net/mail nicht versteht
 // (A20 Teil 2 (b2)). Der alte Rückfall nahm je Teil die erste Adresse und
-// machte aus `anna@example.org <x@evil.invalid>` eine Mail von Anna. Hier
-// zählt nur, was als Adresse gemeint sein kann:
+// machte aus `anna@example.org <x@evil.invalid>` eine Mail von Anna.
 //
-//   - Kommas in "…" und (…) trennen nicht; ein nicht geschlossenes Zeichen
-//     gilt bis zum Ende. Klammern zählen verschachtelt.
-//   - Steht in einem Teil ein „<“ außerhalb von geschlossenem "…" oder (…),
-//     gilt der Inhalt nach dem letzten davon, und er muss ganz eine Adresse
-//     sein. Steht nach einem früheren „<“ etwas anderes mit „@“, ist offen,
-//     welche Adresse gemeint ist. Der Inhalt endet am nächsten zählenden
-//     „<“ oder „>“ oder mit dem Teil; Text hinter einer inneren Klammer
-//     zählt mit (`<x <anna@example.org>@evil.invalid>`).
-//   - Ist ein "…" oder (…) nie geschlossen, darf im ganzen Teil nur eine
-//     Adresse stehen.
-//   - Ohne „<“ muss es genau eine Adresse sein, ohne Anführungszeichen und
-//     ohne ein weiteres „@“.
+// Meist stören nur rohe Umlaute (Latin-1). Deshalb liest zuerst net/mail den
+// Kopf noch einmal, nachdem sie in UTF-8 umgesetzt sind; "…", (…) und
+// Kommas deutet damit ein Leser, der die Vorschrift kennt. Lehnt er wieder
+// ab, ist nicht sicher, was zu "…", (…) und <…> gehört: ein einzelnes „"“ im
+// Namen verschiebt alle Paare. Dann gelten nur noch die Formen oben, jede für
+// den ganzen Kopf:
 //
-// Was das nicht erfüllt, entfällt: lieber kein Absender als ein falscher.
+//  1. Der Kopf enthält ein einziges „@“ (angleRe, bareRe).
+//  2. Ein „@“ steht auch im Namen, der aber weder „"“, Klammern, Komma,
+//     Semikolon noch „\“ enthält, und der Kopf endet mit <Adresse>.
+//  3. Mehrere Absender, jeder Teil in der Form `Name <Adresse>`,
+//     `"Name" <Adresse>` oder nur die Adresse; „"“ und Klammern sonst nirgends.
+//     Teile ohne „@“ zählen nicht.
+//
+// Alles andere ergibt keinen Absender: lieber keiner als ein falscher. Der
+// Aufwand muss linear bleiben, der Kopf kommt von Fremden und darf bis
+// 1 MiB lang sein.
 func (m *Message) brokenSenders(field, v string) []Address {
+	if encodedRe.MatchString(v) {
+		return nil
+	}
+	v, _ = fixUTF8(v)
+	p := mail.AddressParser{WordDecoder: wordDecoder}
+	if list, err := p.ParseList(v); err == nil {
+		out := make([]Address, 0, len(list))
+		for _, a := range list {
+			out = append(out, Address{Name: a.Name, Address: a.Address})
+		}
+		return out
+	}
+	for _, re := range []*regexp.Regexp{angleRe, bareRe, atNameRe} {
+		if a := m.sender(field, re.FindStringSubmatch(v)); a != nil {
+			return []Address{*a}
+		}
+	}
 	var out []Address
-	commas, marks, open := scanSenders(v)
-	start := 0
-	for _, end := range append(commas, len(v)) {
-		part := v[start:end]
-		start = end + 1
-		if open < end && onlyAddr(strings.ReplaceAll(part, `"`, " ")) == "" {
-			continue // offen, was noch zum Text gehört
-		}
-		var inner []string
-		addr, depth := "", 0
-		for len(marks) > 0 && marks[0] < end {
-			a, stop := marks[0], end
-			if marks = marks[1:]; len(marks) > 0 {
-				stop = min(stop, marks[0])
-			}
-			s := inAngle(v[a+1 : stop])
-			if v[a] == '<' {
-				addr, depth = s, depth+1
-			} else {
-				depth = max(depth-1, 0)
-			}
-			if depth > 0 {
-				inner = append(inner, s) // auch Text hinter einer inneren Klammer
-			}
-		}
-		if len(inner) > 0 {
-			if !wholeAddrRe.MatchString(addr) || !sameAddr(inner, addr) {
-				continue
-			}
-		} else if addr = onlyAddr(part); addr == "" {
+	for _, part := range strings.Split(v, ",") {
+		if textRe.MatchString(part) {
 			continue
 		}
-		name := ""
-		if i := strings.Index(part, "<"); i > 0 {
-			name = strings.Trim(strings.TrimSpace(part[:i]), `"`)
+		g := partRe.FindStringSubmatch(part)
+		if g == nil {
+			g = soloRe.FindStringSubmatch(part)
 		}
-		out = append(out, Address{Name: m.decodeText(field, name), Address: addr})
+		a := m.sender(field, g)
+		if a == nil {
+			return nil
+		}
+		out = append(out, *a)
 	}
 	return out
 }
 
-// inAngle ist der Inhalt einer spitzen Klammer ohne Leerraum am Rand und
-// ohne „mailto:“.
-func inAngle(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) > 7 && strings.EqualFold(s[:7], "mailto:") {
-		s = s[7:]
+// sender macht aus den Gruppen einer Form einen Absender, sonst nil. Eine
+// Adresse, die mit einem Punkt beginnt oder endet, geht dort wohl weiter
+// (`x .anna@example.org`).
+func (m *Message) sender(field string, g []string) *Address {
+	if g == nil || strings.HasPrefix(g[2], ".") || strings.HasSuffix(g[2], ".") {
+		return nil
 	}
-	return s
-}
-
-// sameAddr meldet, ob jeder Eintrag mit „@“ dieselbe Adresse ist wie addr.
-func sameAddr(inner []string, addr string) bool {
-	for _, s := range inner {
-		if strings.Contains(s, "@") && mailaddr.Lower(s) != mailaddr.Lower(addr) {
-			return false
-		}
-	}
-	return true
-}
-
-// onlyAddr ist die einzige Adresse eines Teils ohne „<“, sonst "".
-func onlyAddr(part string) string {
-	if strings.Contains(part, `"`) {
-		return ""
-	}
-	all := addrRe.FindAllString(part, -1)
-	if len(all) == 0 || strings.Count(part, "@") != len(all) {
-		return ""
-	}
-	for _, a := range all[1:] {
-		if mailaddr.Lower(a) != mailaddr.Lower(all[0]) {
-			return ""
-		}
-	}
-	return all[0]
-}
-
-// scanSenders findet in einem Absenderkopf die trennenden Kommas und die
-// zählenden „<“ und „>“ (beide aufsteigend); open ist die Stelle des nie
-// geschlossenen Zeichens, sonst len(v). Der Aufwand muss linear
-// bleiben, auch in brokenSenders: Der Kopf kommt von Fremden und darf bis
-// 1 MiB lang sein.
-func scanSenders(v string) (commas, marks []int, open int) {
-	for i := 0; i < len(v); i++ {
-		switch v[i] {
-		case ',':
-			commas = append(commas, i)
-		case '<', '>':
-			marks = append(marks, i)
-		case '"', '(':
-			end := closing(v, i)
-			if end < 0 {
-				// Offen bis zum Ende: Kommas trennen nicht mehr, „<“ und
-				// „>“ zählen weiter.
-				for k := i + 1; k < len(v); k++ {
-					if v[k] == '<' || v[k] == '>' {
-						marks = append(marks, k)
-					}
-				}
-				return commas, marks, i
-			}
-			i = end
-		}
-	}
-	return commas, marks, len(v)
-}
-
-// closing ist die Stelle des schließenden Zeichens zu v[i] ('"' oder '(',
-// verschachtelt; „\“ maskiert das nächste Zeichen) oder -1.
-func closing(v string, i int) int {
-	quote, depth := v[i] == '"', 1
-	for k := i + 1; k < len(v); k++ {
-		switch c := v[k]; {
-		case c == '\\':
-			k++
-		case quote && c == '"':
-			return k
-		case quote:
-		case c == '(':
-			depth++
-		case c == ')':
-			if depth--; depth == 0 {
-				return k
-			}
-		}
-	}
-	return -1
+	name := strings.Trim(strings.TrimSpace(g[1]), `"<`)
+	return &Address{Name: m.decodeText(field, strings.TrimSpace(name)), Address: g[2]}
 }
