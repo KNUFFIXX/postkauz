@@ -3,6 +3,7 @@ package mimeparse
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // A20 Teil 2 (b2): Köpfe, die net/mail nicht lesen kann (rohes 8-Bit,
@@ -21,6 +22,13 @@ func TestA20BrokenSenders(t *testing.T) {
 		{"M\xfcller <<x@evil.invalid>", "Müller", x},
 		{"M\xfcller <<anna@example.org> <x@evil.invalid>", "", ""},
 		{"M\xfcller <\"a<b\"@example.org> <x@evil.invalid>", "", ""},
+		{"M\xfcller <\"x>\"@evil.invalid> <anna@example.org>", "", ""},
+		{"M\xfcller <x(>)@evil.invalid> <anna@example.org>", "", ""},
+		{"M\xfcller <\"b>\"@example.net>; Anna <anna@example.org>", "", ""},
+		{"M\xfcller <3 <x@evil.invalid>", "Müller", x},
+		{"<Hans M\xfcller <x@evil.invalid>>", "", x},
+		{"M\xfcller <x@evil.invalid<mailto:x@evil.invalid>>", "Müller", x},
+		{"M\xfcller <x@evil.invalid <x@evil.invalid>", "Müller", x},
 		{"M\xfcller <Hausverwaltung> <x@evil.invalid>", "Müller", x},
 		{"<anna@example.org> <x@evil.invalid>", "", ""},
 		{"\"anna@example.org, M\xfcller\" <x@evil.invalid>", "anna@example.org, Müller", x},
@@ -81,5 +89,23 @@ func TestA20BrokenListsAndRecipients(t *testing.T) {
 	}
 	if len(m.Cc) != 1 || m.Cc[0].Address != "anna@example.org" {
 		t.Errorf("Cc = %+v, want the first address as before", m.Cc)
+	}
+}
+
+// Der Kopf kommt von Fremden: Der Aufwand muss mit der Länge linear wachsen.
+// Ein quadratischer Rückfall brauchte hier Minuten statt Millisekunden.
+func TestA20BrokenSenderIsLinear(t *testing.T) {
+	for _, unit := range []string{"<", ">", "<,", "<>", "(", "\"", "()", "\"\"", "<a@b.de>", "a@b.de,", "a@b.de ", "<(", "@"} {
+		head := "M\xfcller " + strings.Repeat(unit, 1000*1000/len(unit))
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = Parse(strings.NewReader("Reply-To: "+head+"\r\nSubject: t\r\n\r\nx"), Options{})
+		}()
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%q repeated to 1 MB takes more than 20 s", unit)
+		}
 	}
 }

@@ -24,22 +24,27 @@ var wholeAddrRe = regexp.MustCompile(`^` + addrRe.String() + `$`)
 //   - Steht in einem Teil ein „<“ außerhalb von geschlossenem "…" oder (…),
 //     gilt der Inhalt nach dem letzten davon, und er muss ganz eine Adresse
 //     sein. Steht nach einem früheren „<“ etwas anderes mit „@“, ist offen,
-//     welche Adresse gemeint ist.
+//     welche Adresse gemeint ist. Der Inhalt endet am nächsten zählenden
+//     „<“ oder „>“ oder mit dem Teil.
 //   - Ohne „<“ muss es genau eine Adresse sein, ohne Anführungszeichen und
 //     ohne ein weiteres „@“.
 //
 // Was das nicht erfüllt, entfällt: lieber kein Absender als ein falscher.
 func (m *Message) brokenSenders(field, v string) []Address {
 	var out []Address
-	commas, angles := scanSenders(v)
+	commas, marks := scanSenders(v)
 	start := 0
 	for _, end := range append(commas, len(v)) {
-		part, first := v[start:end], start
+		part := v[start:end]
 		start = end + 1
 		var inner []string
-		for _, a := range angles {
-			if a >= first && a < end {
-				inner = append(inner, inAngle(part[a-first+1:]))
+		for len(marks) > 0 && marks[0] < end {
+			a, stop := marks[0], end
+			if marks = marks[1:]; len(marks) > 0 {
+				stop = min(stop, marks[0])
+			}
+			if v[a] == '<' {
+				inner = append(inner, inAngle(v[a+1:stop]))
 			}
 		}
 		addr := ""
@@ -60,13 +65,10 @@ func (m *Message) brokenSenders(field, v string) []Address {
 	return out
 }
 
-// inAngle ist der Inhalt nach einem „<“ bis „>“ oder zum Ende, ohne
-// „mailto:“. Weitere „<“ direkt davor zählen nicht („<<a@example.org>“).
+// inAngle ist der Inhalt einer spitzen Klammer ohne Leerraum am Rand und
+// ohne „mailto:“.
 func inAngle(s string) string {
-	if i := strings.IndexByte(s, '>'); i >= 0 {
-		s = s[:i]
-	}
-	s = strings.TrimSpace(strings.TrimLeft(s, "< \t"))
+	s = strings.TrimSpace(s)
 	if len(s) > 7 && strings.EqualFold(s[:7], "mailto:") {
 		s = s[7:]
 	}
@@ -101,30 +103,32 @@ func onlyAddr(part string) string {
 }
 
 // scanSenders findet in einem Absenderkopf die trennenden Kommas und die
-// zählenden „<“ (beide aufsteigend).
-func scanSenders(v string) (commas, angles []int) {
+// zählenden „<“ und „>“ (beide aufsteigend). Der Aufwand muss linear
+// bleiben, auch in brokenSenders: Der Kopf kommt von Fremden und darf bis
+// 1 MiB lang sein.
+func scanSenders(v string) (commas, marks []int) {
 	for i := 0; i < len(v); i++ {
 		switch v[i] {
 		case ',':
 			commas = append(commas, i)
-		case '<':
-			angles = append(angles, i)
+		case '<', '>':
+			marks = append(marks, i)
 		case '"', '(':
 			end := closing(v, i)
 			if end < 0 {
-				// Offen bis zum Ende: Kommas trennen nicht mehr, ein „<“
-				// zählt weiter.
+				// Offen bis zum Ende: Kommas trennen nicht mehr, „<“ und
+				// „>“ zählen weiter.
 				for k := i + 1; k < len(v); k++ {
-					if v[k] == '<' {
-						angles = append(angles, k)
+					if v[k] == '<' || v[k] == '>' {
+						marks = append(marks, k)
 					}
 				}
-				return commas, angles
+				return commas, marks
 			}
 			i = end
 		}
 	}
-	return commas, angles
+	return commas, marks
 }
 
 // closing ist die Stelle des schließenden Zeichens zu v[i] ('"' oder '(',

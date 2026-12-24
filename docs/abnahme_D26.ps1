@@ -2873,7 +2873,7 @@ function Invoke-TeilC {
     $name = $n.Show.Contact
     if (-not $name) {
         Add-Skip 'C.6' 'Suche nach dem Kontaktnamen entfaellt (kein from_contact)'
-    } elseif (($name.Trim() -replace '([ao])e', '$1').Length -lt 3 -or $name.Contains('"')) {
+    } elseif ((($name.Trim().Normalize([System.Text.NormalizationForm]::FormD) -replace '\p{Mn}', '') -replace '([ao])e', '$1').Length -lt 3 -or $name.Contains('"')) {
         Add-Warn 'C.6' 'Suche nach dem Kontaktnamen entfaellt: Der Name hat unter 3 Zeichen (ae und oe zaehlen als eines) oder enthaelt ein Anfuehrungszeichen'
     } else {
         $h = Get-Hits $script:ExeFull $acc ('thread:' + $n.ThreadId + ' from:"' + $name + '"') 500
