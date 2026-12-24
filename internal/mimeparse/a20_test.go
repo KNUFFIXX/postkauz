@@ -1,0 +1,76 @@
+package mimeparse
+
+import (
+	"strings"
+	"testing"
+)
+
+// A20 Teil 2 (b2): Köpfe, die net/mail nicht lesen kann (rohes 8-Bit,
+// kaputte Syntax). Aus einem Absender darf nie eine fremde Adresse werden,
+// die nur im Namen, im Kommentar oder im lokalen Teil steht.
+func TestA20BrokenSenders(t *testing.T) {
+	const x = "x@evil.invalid"
+	for _, c := range []struct{ head, name, addr string }{
+		{"anna@example.org <x@evil.invalid>", "anna@example.org", x},
+		{"Anna <anna@example.org> <x@evil.invalid>", "Anna", x},
+		{"<anna@example.org> <x@evil.invalid>", "", x},
+		{"\"anna@example.org, M\xfcller\" <x@evil.invalid>", "anna@example.org, Müller", x},
+		{"M\xfcller (anna@example.org, x) <x@evil.invalid>", "Müller (anna@example.org, x)", x},
+		{"anna@example.org <\"m x\"@evil.invalid>", "", ""},
+		{"Anna <anna@example.org> <x@evil.invalid", "Anna", x},
+		{"M\xfcller <x@evil.invalid> (<anna@example.org>)", "Müller", x},
+		{"M\xfcller <\"x anna@example.org\"@evil.invalid>", "", ""},
+		{"\"x <anna@example.org> M\xfcller\"@evil.invalid", "", ""},
+		{"\"anna@example.org M\xfcller\"@evil.invalid", "", ""},
+		{"M\xfcller (a (b), anna@example.org, c) <x@evil.invalid>", "Müller (a (b), anna@example.org, c)", x},
+		{"M\xfcller (a \\) anna@example.org, c) <x@evil.invalid>", "Müller (a \\) anna@example.org, c)", x},
+		{"\"M\xfcller \\\" anna@example.org, c\" <x@evil.invalid>", "Müller \\\" anna@example.org, c", x},
+		{"\"M\xfcller, anna@example.org <x@evil.invalid>", "Müller, anna@example.org", x}, // offenes "
+		{"M\xfcller (offen, anna@example.org <x@evil.invalid>", "Müller (offen, anna@example.org", x},
+		{"anna@example.org@evil.invalid", "", ""},
+		{"anna@example.org[M\xfc]@evil.invalid", "", ""},
+		{"M\xfcller anna@example.org x@evil.invalid", "", ""},
+		{"M\xfcller x@evil.invalid X@EVIL.invalid", "", x},
+		{"M\xfcller <mailto:x@evil.invalid>", "Müller", x},
+		{"M\xfcller <>", "", ""},
+		{"M\xfcller <anna>", "", ""},
+		// wie bisher
+		{"M\xfcller <m@example.org>", "Müller", "m@example.org"},
+		{"m@example.org (M\xfcller)", "Müller", "m@example.org"},
+	} {
+		for _, f := range []string{"From", "Sender", "Reply-To"} {
+			m, err := Parse(strings.NewReader(f+": "+c.head+"\r\nSubject: t\r\n\r\nx"), Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string][]Address{"From": m.From, "Sender": m.Sender, "Reply-To": m.ReplyTo}[f]
+			if c.addr == "" {
+				if len(got) != 0 {
+					t.Errorf("%s: %q = %+v, want no address", f, c.head, got)
+				}
+				continue
+			}
+			if len(got) != 1 || got[0].Address != c.addr || got[0].Name != c.name {
+				t.Errorf("%s: %q = %+v, want %q <%s>", f, c.head, got, c.name, c.addr)
+			}
+		}
+	}
+}
+
+// Mehrere Absender: Jeder Teil zählt für sich; To und Cc lesen wie bisher.
+func TestA20BrokenListsAndRecipients(t *testing.T) {
+	m, err := Parse(strings.NewReader("From: M\xfcller <a@example.org>, b@example.org\r\n"+
+		"To: a@example.org; b@example.org\r\nCc: anna@example.org <x@evil.invalid>\r\n\r\nx"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.From) != 2 || m.From[0].Address != "a@example.org" || m.From[1].Address != "b@example.org" {
+		t.Errorf("From = %+v", m.From)
+	}
+	if len(m.To) != 1 || m.To[0].Address != "a@example.org" {
+		t.Errorf("To = %+v, want a@example.org as before", m.To)
+	}
+	if len(m.Cc) != 1 || m.Cc[0].Address != "anna@example.org" {
+		t.Errorf("Cc = %+v, want the first address as before", m.Cc)
+	}
+}

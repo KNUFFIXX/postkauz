@@ -404,6 +404,9 @@ func (m *Message) addresses(field, v string) []Address {
 	}
 	// Rückfall: Adressen per Muster, Name = Text vor „<".
 	m.problem("%s: %v", field, err)
+	if senderFields[field] {
+		return m.brokenSenders(field, v)
+	}
 	var out []Address
 	for _, part := range strings.Split(v, ",") {
 		addr := addrRe.FindString(part)
