@@ -27,8 +27,8 @@ var wholeAddrRe = regexp.MustCompile(`^` + addrRe.String() + `$`)
 //     welche Adresse gemeint ist. Der Inhalt endet am nächsten zählenden
 //     „<“ oder „>“ oder mit dem Teil; Text hinter einer inneren Klammer
 //     zählt mit (`<x <anna@example.org>@evil.invalid>`).
-//   - Ist ein "…" oder (…) nie geschlossen, darf der Teil nur ein „<“
-//     haben.
+//   - Ist ein "…" oder (…) nie geschlossen, darf im ganzen Teil nur eine
+//     Adresse stehen.
 //   - Ohne „<“ muss es genau eine Adresse sein, ohne Anführungszeichen und
 //     ohne ein weiteres „@“.
 //
@@ -40,8 +40,8 @@ func (m *Message) brokenSenders(field, v string) []Address {
 	for _, end := range append(commas, len(v)) {
 		part := v[start:end]
 		start = end + 1
-		if open < end && strings.Count(part, "<") > 1 {
-			continue // offen, welches „<“ noch zum Text gehört
+		if open < end && onlyAddr(strings.ReplaceAll(part, `"`, " ")) == "" {
+			continue // offen, was noch zum Text gehört
 		}
 		var inner []string
 		addr, depth := "", 0

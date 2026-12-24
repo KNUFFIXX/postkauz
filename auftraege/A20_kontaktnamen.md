@@ -84,6 +84,6 @@ Kontaktnamen stehen nie in: Datenbank und Suchindex, Audit samt Export, Log, Ent
 
 ## 5 Nachbesserung 1 nach der Gegenprüfung (24.12.2026)
 
-- **Strenger als Teil 2 (b2):** Stehen in einem Teil mehrere zählende `<` mit verschiedenen Adressen, entfällt der Teil. Nach dem Wortlaut oben hätte die letzte gegolten; aus `X <x@evil.invalid> <anna@example.org>` wäre eine Mail von Anna geworden, aus zwei Antwortadressen mit Semikolon eine falsche Mischung aus Name und Adresse.
+- **Strenger als Teil 2 (b2):** Stehen in einem Teil mehrere zählende `<` mit verschiedenen Adressen, entfällt der Teil. Nach dem Wortlaut oben hätte die letzte gegolten; aus `X <x@evil.invalid> <anna@example.org>` wäre eine Mail von Anna geworden, aus zwei Antwortadressen mit Semikolon eine falsche Mischung aus Name und Adresse. Ist ein Anführungszeichen oder eine runde Klammer nie geschlossen, darf der ganze Teil nur eine Adresse enthalten. Der Rückfall arbeitet in linearer Zeit, auch bei 1 MiB langen Köpfen.
 - Unsichtbare Zeichen in der Adresse, Antworten auf alte Mails mit kaputtem Kopf und die Länge von `ae`/`oe` in der Suche stehen jetzt in der Doku; das Programm verhält sich dort unverändert.
 - D26: Löschen der Kontaktdatei mit fünf Versuchen, C.6 zählt kurze Namen wie die Suche.

@@ -28,6 +28,10 @@ func TestA20BrokenSenders(t *testing.T) {
 		{"M\xfcller <x <anna@example.org>@evil.invalid>", "", ""},
 		{"M\xfcller :( <\"x <anna@example.org>\"@evil.invalid>", "", ""},
 		{"M\xfcller :( <\"x>\"@evil.invalid> <anna@example.org>", "", ""},
+		{"M\xfcller :( \"x <anna@example.org>\"@evil.invalid", "", ""},
+		{"M\xfcller 24\" x@evil.invalid (<anna@example.org>)", "", ""},
+		{"M\xfcller 24\" <Firma> <x@evil.invalid>", "Müller 24", x},
+		{"M\xfcller > <x <anna@example.org>@evil.invalid>", "", ""},
 		{"M\xfcller :( <x@evil.invalid>", "Müller :(", x},
 		{"M\xfcller <3 <x@evil.invalid>", "Müller", x},
 		{"<Hans M\xfcller <x@evil.invalid>>", "", x},
@@ -46,8 +50,9 @@ func TestA20BrokenSenders(t *testing.T) {
 		{"M\xfcller (a (b), anna@example.org, c) <x@evil.invalid>", "Müller (a (b), anna@example.org, c)", x},
 		{"M\xfcller (a \\) anna@example.org, c) <x@evil.invalid>", "Müller (a \\) anna@example.org, c)", x},
 		{"\"M\xfcller \\\" anna@example.org, c\" <x@evil.invalid>", "Müller \\\" anna@example.org, c", x},
-		{"\"M\xfcller, anna@example.org <x@evil.invalid>", "Müller, anna@example.org", x}, // offenes "
-		{"M\xfcller (offen, anna@example.org <x@evil.invalid>", "Müller (offen, anna@example.org", x},
+		{"\"M\xfcller, anna@example.org <x@evil.invalid>", "", ""}, // offenes "
+		{"\"M\xfcller, Anna <x@evil.invalid>", "Müller, Anna", x},
+		{"M\xfcller (offen, anna@example.org <x@evil.invalid>", "", ""},
 		{"anna@example.org@evil.invalid", "", ""},
 		{"anna@example.org[M\xfc]@evil.invalid", "", ""},
 		{"M\xfcller anna@example.org x@evil.invalid", "", ""},
