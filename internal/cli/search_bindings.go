@@ -58,7 +58,7 @@ func searchInput(cmd *cobra.Command, args []string, _ *app) (json.RawMessage, se
 }
 
 // hitFieldNames sind die Felder eines Treffers (SearchHitOutput).
-var hitFieldNames = []string{"id", "account", "thread_id", "date", "from", "subject", "snippet", "flags", "has_attachments",
+var hitFieldNames = []string{"id", "account", "thread_id", "date", "from", "from_contact", "subject", "snippet", "flags", "has_attachments",
 	"has_photos", "deleted_remote", "score", "cursor"}
 
 // hitFields liest --fields (kommagetrennt) und prüft die Namen.
@@ -178,6 +178,15 @@ func renderSearch(w io.Writer, out any) error {
 			fmt.Fprintf(tw, "\t%s\t%s\t%s\t%s\t%s\n", termLine(text), field, t.Mode, orDash(termLine(t.Word)), orDash(termLine(t.Tri)))
 		}
 		_ = tw.Flush()
+		for _, t := range x.Terms {
+			if t.ContactMessages != nil {
+				verb := "found"
+				if t.Negated {
+					verb = "excluded"
+				}
+				fmt.Fprintf(w, "contacts: from:%s: %d messages %s only by a contact name\n", termLine(t.Text), *t.ContactMessages, verb)
+			}
+		}
 		for _, f := range x.Filters {
 			not := ""
 			if f.Negated {
@@ -195,6 +204,9 @@ func renderSearch(w io.Writer, out any) error {
 	} else {
 		tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "ID\tDATE\tFROM\tSUBJECT")
+		// A20: Zeigt eines der Konten in dieser Liste Kontaktnamen, darf in
+		// der ganzen Liste kein Absender die Marke [contact] nachmachen.
+		marks := slices.ContainsFunc(o.Hits, func(h ops.SearchHitOutput) bool { return h.ContactsOn })
 		for _, h := range o.Hits {
 			date := ""
 			if t, err := time.Parse(time.RFC3339, h.Date); err == nil {
@@ -211,7 +223,7 @@ func renderSearch(w io.Writer, out any) error {
 				subject += " [" + strings.Join(h.Tags, ", ") + "]"
 			}
 			subject += stateMarks(h.Roles, h.ScheduledFor, h.Template)
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\n", h.ID, date, cut(h.From, 40), subject)
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\n", h.ID, date, senderText(h.From, h.FromContact, marks, 40), subject)
 		}
 		_ = tw.Flush()
 		order := map[string]string{"relevance": "by relevance", "date": "newest first"}[o.Order]

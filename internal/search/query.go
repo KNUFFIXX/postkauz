@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/KNUFFIXX/postkauz/internal/mailaddr"
 )
 
 // Abfragesprache (docs/cli.md, Abschnitt „Suche"): Freitext, Phrasen in
@@ -46,6 +48,13 @@ type Term struct {
 	// fts_trigram (Teilwort ab 3 Zeichen); leer = diese Tabelle nicht.
 	Word string `json:"word_match,omitempty"`
 	Tri  string `json:"substring_match,omitempty"`
+	// Contacts (A20 Teil 3): Adressschlüssel der Kontakte, deren Name zum
+	// Wert von from: passt, je Konto-ID; nil = keine Kontaktsuche für diesen
+	// Term. Nie in Ausgabe, Fingerabdruck oder Audit.
+	Contacts map[int64]mailaddr.Set `json:"-"`
+	// ContactMessages (nur explain): Nachrichten, die nur über einen Kontakt
+	// dazukamen; gesetzt erst nach dem Fingerabdruck.
+	ContactMessages *int `json:"contact_messages,omitempty"`
 }
 
 // Filter ist ein Operator, der als SQL-Bedingung wirkt.

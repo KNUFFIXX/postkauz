@@ -17,6 +17,7 @@ import (
 	"github.com/KNUFFIXX/postkauz/internal/brand"
 	"github.com/KNUFFIXX/postkauz/internal/compose"
 	"github.com/KNUFFIXX/postkauz/internal/config"
+	"github.com/KNUFFIXX/postkauz/internal/contacts"
 	"github.com/KNUFFIXX/postkauz/internal/crash"
 	"github.com/KNUFFIXX/postkauz/internal/drafts"
 	"github.com/KNUFFIXX/postkauz/internal/extract"
@@ -245,7 +246,7 @@ func (a *app) openAll(ctx context.Context) (*ops.Executor, error) {
 	}
 	deps := ops.Deps{Accounts: st, Secrets: sec, Prober: newProber(a.cfg.IMAP), Mailboxes: st,
 		Messages: st, Blobs: blobs, Runner: newSyncRunner(st, blobs, a.log, a.cfg.IMAP, a.extractor()),
-		Importer: newImporter(st, blobs, a.log, a.extractor()), Search: st, Extractor: a.extractor(), ExtractRetry: st,
+		Importer: newImporter(st, blobs, a.log, a.extractor()), Search: st, Contacts: contacts.New(a.paths.DataDir, a.log), Extractor: a.extractor(), ExtractRetry: st,
 		Keys: st, Audit: st, AuditExportDir: a.cfg.Audit.ExportDir, MaxChars: a.policy.MaxChars(),
 		Drafts: &drafts.Service{Store: st, ApprovalTTL: a.cfg.Draft.ApprovalTTL, CopyGoneAfter: a.cfg.Draft.CopyGoneAfter.Effective(),
 			OutputZone:     a.cfg.Output.TimeZone.Loc,
@@ -373,7 +374,7 @@ func (a *app) close() {
 // [draft] attach_deny_dirs/attach_deny_files und die Orte von PostKauz
 // (Datenverzeichnis, Ordner der Konfigurationsdatei, export_dir; einzeln
 // immer: Datenbank samt WAL, Blobs, Log, Datei-Secrets, Profile,
-// Konfigurationsdatei, Ziel von audit export). [paths] export_dir ist nur
+// Kontaktdateien, Konfigurationsdatei, Ziel von audit export). [paths] export_dir ist nur
 // eine breite Ordnerregel (Entschiedene Frage 80(c)): Liegt attach_dir darin
 // oder ist es gleich, bleiben harmlose Dateien darunter erlaubt.
 func (a *app) attachGuard() (*compose.AttachGuard, error) {
@@ -388,7 +389,9 @@ func (a *app) attachGuard() (*compose.AttachGuard, error) {
 	}
 	own.Entries = append(own.Entries, p.Blobs, p.Log, p.SecretsDir)
 	if p.DataDir != "" {
-		own.Entries = append(own.Entries, filepath.Join(p.DataDir, "profiles"))
+		// contacts (A20): Kontaktdateien gehen nie als Anhang hinaus, auch
+		// wenn attach_dir der Datenordner ist.
+		own.Entries = append(own.Entries, filepath.Join(p.DataDir, "profiles"), filepath.Join(p.DataDir, contacts.DirName))
 	}
 	if d := strings.TrimSpace(a.cfg.Audit.ExportDir); d != "" {
 		own.Entries = append(own.Entries, d)

@@ -211,6 +211,8 @@ type DoctorAccount struct {
 	DuplicateGroups int `json:"duplicate_groups"`
 	// GmailTemplates (A16): Stand der Vorlagen-Abfrage, nur bei Gmail-Konten.
 	GmailTemplates *DoctorGmailTemplates `json:"gmail_templates,omitempty"`
+	// Contacts (A20): die Kontaktdatei des Kontos; fehlt ohne Datei.
+	Contacts *DoctorContacts `json:"contacts,omitempty"`
 }
 
 // DoctorGmailTemplates ist der Stand der Gmail-Vorlagen eines Kontos (A16,
@@ -461,6 +463,7 @@ func doctor(ctx context.Context, a *app) DoctorReport {
 		rep.Accounts = append(rep.Accounts, da)
 	}
 	doctorCredentialRefs(ctx, db, sec, list, &rep)
+	doctorContacts(a.paths.DataDir, &rep, time.Now())
 	return rep
 }
 
@@ -997,6 +1000,7 @@ func printDoctor(w io.Writer, r DoctorReport) {
 				fmt.Fprintf(w, "    Gmail templates: %d (server hits: %d), last result %s, last attempt %s, last success %s\n",
 					t.Templates, t.ServerHits, t.Result, orDash(t.LastAttempt), orDash(t.LastSuccess))
 			}
+			printDoctorContacts(w, a.Contacts)
 		}
 	}
 	if len(r.Warnings) > 0 {

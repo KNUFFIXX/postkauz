@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/KNUFFIXX/postkauz/internal/audit"
+	"github.com/KNUFFIXX/postkauz/internal/contacts"
 	"github.com/KNUFFIXX/postkauz/internal/extract"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/provider"
@@ -54,16 +55,19 @@ type mirrorEnv struct {
 	*accountsEnv
 	runner *fakeRunner
 	acct   int64
+	// data ist der Datenordner für Kontaktdateien (A20).
+	data string
 }
 
 func newMirrorEnv(t *testing.T) *mirrorEnv {
 	t.Helper()
 	e := newAccountsEnv(t)
-	m := &mirrorEnv{accountsEnv: e, runner: &fakeRunner{}}
+	m := &mirrorEnv{accountsEnv: e, runner: &fakeRunner{}, data: t.TempDir()}
+	names := contacts.New(m.data, nil)
 	for _, op := range []Operation{SyncRun(e.st, Credentials{Secrets: e.sec}, m.runner), MailboxesList(e.st, e.st),
-		MessagesGet(e.st, e.st, testBlobs), ThreadsGet(e.st), AttachmentsList(e.st),
-		AttachmentsText(e.st, e.st, testBlobs, extract.New(extract.Options{})), MessagesSearch(e.st, e.st),
-		MailboxesOverview(e.st, e.st, e.st)} {
+		MessagesGet(e.st, e.st, testBlobs, names), ThreadsGet(e.st, names), AttachmentsList(e.st),
+		AttachmentsText(e.st, e.st, testBlobs, extract.New(extract.Options{})), MessagesSearch(e.st, e.st, names),
+		MailboxesOverview(e.st, e.st, e.st, names)} {
 		if err := e.x.Registry.Register(op); err != nil {
 			t.Fatal(err)
 		}

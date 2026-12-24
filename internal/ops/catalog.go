@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/KNUFFIXX/postkauz/internal/audit"
+	"github.com/KNUFFIXX/postkauz/internal/contacts"
 	"github.com/KNUFFIXX/postkauz/internal/drafts"
 	"github.com/KNUFFIXX/postkauz/internal/extract"
 	"github.com/KNUFFIXX/postkauz/internal/oauth"
@@ -26,6 +27,8 @@ type Deps struct {
 	// Importer liest mbox/Maildir ein (import.run, S1.10).
 	Importer ImportRunner
 	Search   SearchRepo
+	// Contacts: Kontaktdateien im Datenordner (A20); nil = keine.
+	Contacts *contacts.Source
 	// Extractor extrahiert Anhangstext bei Bedarf (attachments.text);
 	// nil = nur gespeicherte Ergebnisse zeigen.
 	Extractor *extract.Extractor
@@ -112,10 +115,10 @@ func Catalog(d Deps) []Operation {
 		SyncRequest(d),
 		ImportRun(d.Accounts, d.Importer),
 		MailboxesList(d.Accounts, d.Mailboxes),
-		MailboxesOverview(d.Accounts, d.Mailboxes, d.Search),
-		MessagesGet(d.Accounts, d.Messages, d.Blobs),
-		MessagesSearch(d.Accounts, d.Search),
-		ThreadsGet(d.Messages),
+		MailboxesOverview(d.Accounts, d.Mailboxes, d.Search, d.Contacts),
+		MessagesGet(d.Accounts, d.Messages, d.Blobs, d.Contacts),
+		MessagesSearch(d.Accounts, d.Search, d.Contacts),
+		ThreadsGet(d.Messages, d.Contacts),
 		AttachmentsList(d.Messages),
 		AttachmentsText(d.Accounts, d.Messages, d.Blobs, d.Extractor),
 		AttachmentsRetry(d),

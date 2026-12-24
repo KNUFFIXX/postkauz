@@ -246,6 +246,7 @@ var deniedHints = map[string]string{
 	"not_exported":         "export the audit first (audit export), check it (audit verify), then run audit rotate again",
 	"not_verified":         "run audit verify and clear what it reports, then run audit rotate again",
 	// S3.3 (E6): Anhänge sichern und Export.
+	"contacts_dir":          "save into another folder: the contacts folder in the data directory is only for contact files you put there yourself",
 	"outside_export_dir":    "save only below export_dir: give --subdir as a relative folder without .. and without symbolic links (see: doctor)",
 	"invalid_subdir":        "use plain folder names in --subdir (no reserved names like CON, no : or control characters)",
 	"attachment_not_stored": "the attachment was not stored when the message was mirrored; save the message from the mail client instead",

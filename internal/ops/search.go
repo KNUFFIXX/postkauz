@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/KNUFFIXX/postkauz/internal/contacts"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/search"
 	"github.com/KNUFFIXX/postkauz/internal/store"
@@ -30,11 +31,14 @@ type SearchRepo interface {
 // SearchHitOutput ist ein Treffer von messages.search: Kopf und Snippet,
 // keine Bodies (Scope mail:search, docs/sicherheit.md).
 type SearchHitOutput struct {
-	ID             int64    `json:"id"`
-	Account        string   `json:"account"`
-	ThreadID       int64    `json:"thread_id,omitempty"`
-	Date           string   `json:"date,omitempty"`
-	From           string   `json:"from"`
+	ID       int64  `json:"id"`
+	Account  string `json:"account"`
+	ThreadID int64  `json:"thread_id,omitempty"`
+	Date     string `json:"date,omitempty"`
+	From     string `json:"from"`
+	// FromContact: Name des Absenders aus den Kontakten des Betreibers
+	// (A20); fehlt ohne Kontakt.
+	FromContact    string   `json:"from_contact,omitempty"`
 	Subject        string   `json:"subject"`
 	Snippet        string   `json:"snippet"`
 	Flags          []string `json:"flags"`
@@ -54,6 +58,9 @@ type SearchHitOutput struct {
 	// Template: bekannte Gmail-Vorlage (A16), kein Entwurf.
 	Template bool    `json:"template,omitempty"`
 	Score    float64 `json:"score"`
+	// ContactsOn: Das Konto hat eine Kontaktdatei; nur für die Textausgabe
+	// der CLI (Schutz der Marke [contact]).
+	ContactsOn bool `json:"-"`
 	// Cursor ist die Position nach diesem Treffer: Mit ihm setzt eine
 	// Folgeanfrage genau dahinter fort (auch mitten in einer NDJSON-Liste).
 	Cursor string `json:"cursor"`
@@ -93,7 +100,7 @@ const searchOutputSchema = `{
     ` + envelopeProps + `,
     "hits": {"type": "array", "items": {"type": "object", "properties": {
       "id": {"type": "integer"}, "account": {"type": "string"}, "thread_id": {"type": "integer"},
-      "date": {"type": "string", "format": "date-time"}, "from": {"type": "string"}, "subject": {"type": "string"},
+      "date": {"type": "string", "format": "date-time"}, "from": {"type": "string"}, ` + fromContactSchema + `, "subject": {"type": "string"},
       "snippet": {"type": "string"},
       "flags": {"type": "array", "items": {"type": "string", "enum": ["seen", "flagged", "answered", "draft"]}},
       "has_attachments": {"type": "boolean", "description": "Content-Disposition attachment only; photos from phone apps often come inline, see has_photos"}, "has_photos": {"type": "boolean", "description": "at least one photo, inline or attached (not a logo or icon)"}, "deleted_remote": {"type": "boolean"}, "remote_status": {"type": "string", "enum": ["present", "imported_only", "deleted_remote"]}, "score": {"type": "number"},
@@ -122,7 +129,7 @@ const (
 // MessagesSearch durchsucht den lokalen Spiegel: Freitext mit deutscher
 // Stammform und Teilwörtern, Phrasen, Ausschluss, Operatoren; Ranking aus
 // BM25 und Datum, Cursor-Paginierung. Lesend (R0), Scope mail:search.
-func MessagesSearch(accounts AccountRepo, repo SearchRepo) Operation {
+func MessagesSearch(accounts AccountRepo, repo SearchRepo, names *contacts.Source) Operation {
 	return Operation{
 		Name:       "messages.search",
 		Scope:      policy.ScopeMailSearch,
@@ -183,7 +190,7 @@ func MessagesSearch(accounts AccountRepo, repo SearchRepo) Operation {
 			if err := decodeInput(call.Input, &in); err != nil {
 				return nil, err
 			}
-			return runSearch(ctx, accounts, repo, in)
+			return runSearch(ctx, accounts, repo, names.View(), in)
 		},
 	}
 }
@@ -199,7 +206,7 @@ type searchInput struct {
 }
 
 // runSearch führt eine Suche aus (messages.search, mailboxes.overview).
-func runSearch(ctx context.Context, accounts AccountRepo, repo SearchRepo, in searchInput) (SearchOutput, error) {
+func runSearch(ctx context.Context, accounts AccountRepo, repo SearchRepo, view *contacts.View, in searchInput) (SearchOutput, error) {
 	switch {
 	case in.Limit == 0:
 		in.Limit = DefaultSearchLimit
@@ -214,7 +221,7 @@ func runSearch(ctx context.Context, accounts AccountRepo, repo SearchRepo, in se
 		// wie in:<mailbox> in der Anfrage (MCP: eigenes Feld)
 		q.Filters = append(q.Filters, search.Filter{Kind: "mailbox", Value: in.Mailbox})
 	}
-	params := store.SearchParams{Query: q, Limit: in.Limit, Now: time.Now()}
+	params := store.SearchParams{Limit: in.Limit, Now: time.Now(), Explain: in.Explain}
 	scheduled := false
 	for _, f := range q.Filters {
 		scheduled = scheduled || (f.Kind == "is" && f.Value == "scheduled")
@@ -227,7 +234,13 @@ func runSearch(ctx context.Context, accounts AccountRepo, repo SearchRepo, in se
 		}
 		params.AccountID, scope = a.ID, "account "+a.Name
 	}
+	// Der Fingerabdruck hängt nicht von den Kontakten ab: Wechselt die Datei
+	// beim Blättern, gilt der Cursor weiter.
 	fp := q.Fingerprint(scope)
+	if err := contactTerms(ctx, accounts, view, &q, params.AccountID); err != nil {
+		return SearchOutput{}, err
+	}
+	params.Query = q
 	if in.Cursor != "" {
 		c, err := search.DecodeCursor(in.Cursor, fp)
 		if err != nil {
@@ -270,7 +283,7 @@ func runSearch(ctx context.Context, accounts AccountRepo, repo SearchRepo, in se
 	for _, h := range res.Hits {
 		c := search.Cursor{Fingerprint: fp, Now: params.Now.UnixMilli(), Score: h.Score, ID: h.ID}
 		o := SearchHitOutput{ID: h.ID, Account: h.Account, ThreadID: h.ThreadID, Date: rfc3339(h.Date), From: h.From,
-			Subject: h.Subject, Snippet: h.Snippet, Flags: []string{}, HasAttachments: h.HasAttachments,
+			FromContact: view.Name(h.Account, h.From), ContactsOn: view.On(h.Account), Subject: h.Subject, Snippet: h.Snippet, Flags: []string{}, HasAttachments: h.HasAttachments,
 			HasPhotos: h.HasPhotos, DeletedRemote: h.DeletedRemote, RemoteStatus: h.RemoteStatus, Tags: h.Tags,
 			Template: templates[h.ID], Score: h.Score, Cursor: c.Encode()}
 		if o.Tags == nil {
@@ -296,7 +309,7 @@ func runSearch(ctx context.Context, accounts AccountRepo, repo SearchRepo, in se
 		out.NextCursor = out.Hits[len(out.Hits)-1].Cursor
 	}
 	if in.Explain {
-		out.Explain = &SearchExplain{Query: in.Query, Scope: scope, Order: q.Order(), Terms: q.Terms, Filters: q.Filters,
+		out.Explain = &SearchExplain{Query: in.Query, Scope: scope, Order: q.Order(), Terms: explainTerms(q.Terms, res.ContactMessages), Filters: q.Filters,
 			Ignored: q.Ignored, SQL: store.SearchSQL(params)}
 	}
 	return out, nil

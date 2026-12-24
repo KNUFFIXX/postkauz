@@ -10,8 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
+	"github.com/KNUFFIXX/postkauz/internal/fspath"
 )
 
 // Anhang-Sperre (A08): Eine lokale Datei wird nie Anhang, wenn ihr Pfad
@@ -154,18 +153,8 @@ func (g *AttachGuard) Rules() (dirs, files int) {
 	return g.nDirs, g.nFiles
 }
 
-// foldCaser faltet nach Unicode (zustandslos, nebenläufig nutzbar).
-var foldCaser = cases.Fold()
-
-// fold vergleicht ohne Groß-/Kleinschreibung in Unicode-NFC
-// („Passwörter“ in NFD ist derselbe Name). Unicode-Faltung statt
-// strings.ToLower (Nachbesserung A08, Punkt 6; golang.org/x/text ist schon
-// Abhängigkeit): auch Sonderfälle wie „ẞ“/„ß“ → „ss“ oder das Kelvin-Zeichen
-// gelten als gleich; das sperrt höchstens mehr. Die Faltung erhält keine
-// Normalform, daher danach erneut NFC.
-func fold(s string) string {
-	return norm.NFC.String(foldCaser.String(norm.NFC.String(s)))
-}
+// fold vergleicht ohne Groß-/Kleinschreibung in Unicode-NFC (fspath.Fold).
+func fold(s string) string { return fspath.Fold(s) }
 
 func absClean(p string) string {
 	if strings.TrimSpace(p) == "" {
@@ -175,10 +164,7 @@ func absClean(p string) string {
 	if err != nil {
 		return ""
 	}
-	if r, err := filepath.EvalSymlinks(a); err == nil {
-		a = r
-	}
-	return filepath.Clean(a)
+	return fspath.Resolve(a)
 }
 
 // copyMarker sind die Zusätze, die Windows (Explorer, auch Browser beim
@@ -387,34 +373,19 @@ func (g *AttachGuard) attachDenied(dir, realDir, target, realTarget string) stri
 // Einträge gelten immer.
 func (g *AttachGuard) ownData(realDir, realTarget string) bool {
 	for _, e := range g.entries {
-		if withinFold(e, realTarget) {
+		if fspath.WithinClean(e, realTarget) {
 			return true
 		}
 	}
 	for _, b := range g.broad {
-		if withinFold(b, realDir) {
+		if fspath.WithinClean(b, realDir) {
 			continue
 		}
-		if withinFold(b, realTarget) {
+		if fspath.WithinClean(b, realTarget) {
 			return true
 		}
 	}
 	return false
-}
-
-// withinFold: p liegt in dir oder ist dir, ohne Groß-/Kleinschreibung
-// (Windows und macOS unterscheiden sie nicht; auf Linux sperrt das
-// höchstens mehr).
-func withinFold(dir, p string) bool {
-	d, q := fold(filepath.Clean(dir)), fold(filepath.Clean(p))
-	if d == q {
-		return true
-	}
-	sep := string(filepath.Separator)
-	if !strings.HasSuffix(d, sep) {
-		d += sep
-	}
-	return strings.HasPrefix(q, d)
 }
 
 // guardName ist der Dateiname für Audit und Fehler (Error.Name): nur der

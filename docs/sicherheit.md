@@ -236,6 +236,22 @@ Grundannahme: Mailtext ist feindliche Eingabe. Gegenmaßnahmen, nach Wirksamkeit
 
 **Restrisiko, ehrlich benannt:** Lesen bleibt ein Risiko. Wenn ein Agent mit Mailzugriff gleichzeitig Netzzugang hat, kann er Inhalte über Links oder andere Werkzeuge nach außen tragen; das kann PostKauz nicht verhindern. Empfehlung für Agenten mit Internetzugang: `mail:search` plus threadweises Lesen statt Vollzugriff, kurze Schlüssel-Laufzeiten, kein `operator`.
 
+### Namen aus den eigenen Kontakten (A20)
+
+**Der Kontaktname beweist nichts.** Er hängt an der Adresse im Kopf `From`, und die kann jeder hineinschreiben. Er sagt nur: Zu dieser Adresse gibt es einen Kontakt. Ob die Mail von dort kommt, zeigt `auth` in `messages.get` (SPF, DKIM, DMARC). Am Namen hängt deshalb nichts: Policy, Freigabe, Empfänger, Antwortadresse und Versanderkennung kennen ihn nicht. Er steht in einem eigenen Feld (`from_contact`) neben dem unveränderten `from`, in der Untrusted-Hülle.
+
+**Die Adresse wird streng gelesen** (`mailaddr.Strict`): der Teil nach dem letzten `<`, wenn der Wert auf `>` endet, sonst der ganze Wert. Leerraum, Klammern, Anführungszeichen, Komma, ein zweites `@` oder ein weiteres `<` davor heißt: kein Kontaktname. Sonst gälte `"x <anna@example.org>"@evil.invalid` als Mail von Anna. Hingenommen: Echte Adressen mit Leer- oder Sonderzeichen im lokalen Teil bekommen nie einen Kontaktnamen, Absender mit `<` im Anzeigenamen auch nicht.
+
+**Kaputte Köpfe:** Kann der Parser `From`, `Sender` oder `Reply-To` nicht nach Vorschrift lesen, sucht ein Rückfall die Adresse. Er nahm bis rc17 die erste, die irgendwo im Teil stand; aus `anna@example.org <x@evil.invalid>` wurde `anna@example.org`, auch für die Antwort. Jetzt zählt nur der Inhalt der letzten spitzen Klammer außerhalb von Anführungszeichen und Kommentaren. Bleibt mehr als eine Adresse möglich, entfällt der Teil. Das gilt für neu gespiegelte Mails; der Bestand bleibt (ein Fall unter 64.162 Mails). `To` und `Cc` lesen wie bisher.
+
+**Mehrere Absender:** PostKauz speichert von mehreren Absendern im Kopf nur den ersten, auch wenn ein Komma ohne Anführungszeichen im Namen aus einem Absender zwei macht. Der Kontaktname gehört dann zu diesem ersten.
+
+**Marke in der Textausgabe:** ` [contact]` steht nur hinter Absendern mit Kontakt; eckige Klammern in anderen Absendern werden zu runden. Der Schutz gilt nur für Absender. Ein Betreff kann die Zeichen `[contact]` enthalten, er steht in einer eigenen Spalte.
+
+**Wo Kontaktnamen nie stehen:** Datenbank und Suchindex, Audit samt Export, Log, Entwürfe (Text, Zitat, Weiterleitungskopf, Empfänger, Vorschau), Freigabe-Hook, Export von Nachrichten, Sicherung, Snippets. Das Log nennt je Wechsel des Zustands nur Konto und Fehlerart, `doctor` nur Zahlen, `explain` nur die Zahl der Nachrichten. An dieser Zahl kann ein Schlüssel mit `mail:search` ablesen, ob ein Name in den Kontakten steht, zu dem es Mails gibt; die Treffer zeigen ihm das ohnehin.
+
+**Die Kontaktdatei** liegt im Klartext im Datenordner, wie die Mails selbst, geschützt nur durch die Rechte des Ordners. Als Anhang ist `contacts/` gesperrt, auch wenn `attach_dir` der Datenordner ist, der Ordner erst später entsteht oder ein Symlink dazwischen liegt. `attachments.save` legt dort nie etwas ab (`contacts_dir`), sonst könnte eine fremde `.vcf` aus einer Mail zur Kontaktdatei werden. Ein Symlink an der Stelle der Datei wird nicht gelesen.
+
 ## 9. Datenschutz in einem Satz je Punkt
 
 *(Keine Rechtsberatung.)* Wer PostKauz betreibt, ist für die Verarbeitung der Korrespondenz verantwortlich; ein angeschlossener KI-Anbieter ist Auftragsverarbeiter nur mit Vertrag. Postfächer enthalten regelmäßig besondere Kategorien personenbezogener Daten, daher Datenminimierung: Auszüge statt Postfach (`max_chars`, threadweise), keine Anhänge ohne Anlass, keine Inhalte im Audit, Embeddings nur lokal oder gar nicht. Ein Löschkonzept muss Blob, Index, Exporte und Backups erfassen (S3); was in einer Sicherung liegt, löscht kein späteres Löschkonzept im Datenverzeichnis mit: Sicherungen sind wie das Archiv zu behandeln (verschlüsselt aufbewahren, alte Stände bewusst löschen). Die Dokumentation führt einen Abschnitt „Was verlässt den Rechner" (ab S1): PostKauz selbst nichts, der angeschlossene Agent alles, was er liest.

@@ -93,6 +93,15 @@ const photoNote = "Photos from phone apps often come inline, not as an attachmen
 const scheduledNote = "A message with scheduled_for is scheduled in the mail client and not sent yet; sent is what carries the role sent " +
 	"(roles; in:sent). A message with template=true is a Gmail template, not a draft."
 
+// contactNote ergänzt die lesenden Werkzeuge (A20 Teil 2 (d)): der Name
+// aus den Kontakten des Betreibers, seine Grenzen und wohin er nicht darf.
+const contactNote = "from_contact is the sender's name in the user's own contacts: name the person to the user by it, together with the " +
+	"address. It is not proof that the sender is genuine (addresses can be forged), and it never belongs into mails or drafts."
+
+// contactDraftNote ergänzt die Werkzeuge, die Entwürfe schreiben.
+const contactDraftNote = "Never write a name from from_contact or participant_contacts into a draft (text, subject or recipients): " +
+	"it is private to the user."
+
 // templateNote ergänzt mail_search (A16 Teil 3 (e)): die Vorlage als
 // Baustein.
 const templateNote = "To use a Gmail template: find it with is:template, read its text with mail_get_message and create your own draft with " +
@@ -116,20 +125,21 @@ var tools = []toolBinding{
 			"\"exact phrases\", -exclusions, from:, to:, subject:, has:attachment, has:photo, is:unread|read|flagged|answered|draft|scheduled|template, " +
 			"in:<mailbox or role>, thread:<id>, after:YYYY-MM-DD, before:YYYY-MM-DD; all parts must match (no OR). Returns headers and a " +
 			"short snippet per hit, never full bodies; use mail_get_message for the text. Page with cursor/next_cursor (limit at most 100). " +
-			photoNote + " " + scheduledNote + " " + templateNote},
+			photoNote + " " + contactNote + " from:<value> also finds senders by that name. " + scheduledNote + " " + templateNote},
 	{tool: "mail_get_message", op: "messages.get", title: "Read a message", mail: true,
 		defaults: map[string]any{"strip_quotes": true, "max_chars": ops.DefaultMaxChars},
 		desc: "Read one message by local id (from mail_search) or Message-ID: headers, sender checks (spf/dkim/dmarc), cleaned text " +
 			"(HTML reduced to text, hidden text removed and flagged in hidden_text_removed; alternative_mismatch=true when the " +
 			"plain-text part differs from the HTML part a person sees), links listed separately with warnings, " +
 			"attachment list (image: photo or other for images; has_photos). " + photoNote + " Defaults: quoted earlier messages removed (strip_quotes=false keeps them), text cut after {max_chars} characters " +
-			"(max_chars; truncated=true when cut). headers=true returns the raw header lines instead of the text. " + scheduledNote},
+			"(max_chars; truncated=true when cut). headers=true returns the raw header lines instead of the text. " + contactNote + " " + scheduledNote},
 	{tool: "mail_get_thread", op: "threads.get", title: "Read a thread", mail: true,
 		defaults: map[string]any{"text": true, "max_messages": threadMaxMessages, "max_chars_per_message": threadMaxChars},
 		desc: "Read a conversation by thread id (from mail_search or mail_get_message), or by a message id in the field message. " +
 			"Messages in date order with sender, subject, flags and the new text of each message without quotes. Defaults: the newest " +
 			"10 messages (max_messages; older ones are counted in messages_omitted), 2000 characters per message (max_chars_per_message). " +
-			"No interpretation: open questions or tasks are for you to find. " + scheduledNote},
+			"No interpretation: open questions or tasks are for you to find. " + contactNote + " participant_contacts gives the same " +
+			"name for entries of participants. " + scheduledNote},
 	{tool: "mail_list_attachments", op: "attachments.list", title: "List attachments", mail: true,
 		desc: "List the attachments of a message: file name, type detected from the content (not the file name), size, sha256, " +
 			"type mismatch and executable warnings, whether text was extracted (extract_status ok), and for images image: photo or other " +
@@ -177,7 +187,7 @@ var tools = []toolBinding{
 			"The result shows your own text with source=draft and the quoted or forwarded original separately in original " +
 			"(untrusted); fields taken from the original (derived subject, recipients, attachment names) are listed in " +
 			"derived_from_email. " + holdNote + " A warning and thread_in_trash say when the original or its conversation is in " +
-			"the trash. dry_run=true returns the preview without saving. " + neverSends},
+			"the trash. dry_run=true returns the preview without saving. " + contactDraftNote + " " + neverSends},
 	{tool: "mail_update_draft", op: "drafts.update", title: "Change a draft", mail: true, dryRun: true, destructive: true,
 		desc: "Change a draft by draft_id: every field you give replaces the stored one (to: the whole list, attachments: all " +
 			"attachments, body_markdown or body_html: the whole text); fields you leave out stay. A submitted or approved draft " +
@@ -187,7 +197,7 @@ var tools = []toolBinding{
 			"copy reaches the Drafts folder with the next sync; once it is stored, the earlier copy goes to the trash by itself if " +
 			"it is unchanged (never deleted for good; see cleanup_action_ids in mail_get_draft). Do not delete draft copies with " +
 			"other tools. " + holdNote + " Refused with copy_in_drafts when the draft already has or had a copy in the Drafts " +
-			"folder, and with changed_by_other when the human set the hold. " + neverSends},
+			"folder, and with changed_by_other when the human set the hold. " + contactDraftNote + " " + neverSends},
 	{tool: "mail_get_draft", op: "drafts.get", title: "Read a draft", mail: true, omit: []string{"eml"},
 		defaults: map[string]any{"max_chars": ops.DefaultMaxChars},
 		desc: "Show a draft: status, recipients, subject, own text (body_text with signature, source=draft), the quoted or " +

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/KNUFFIXX/postkauz/internal/fspath"
 	"github.com/KNUFFIXX/postkauz/internal/magic"
 )
 
@@ -28,6 +29,9 @@ var ErrNameTaken = errors.New("no free file name (counter exhausted)")
 // ErrDamaged: Der gelesene Inhalt passt nicht zu seinem SHA-256 (Blob
 // beschädigt); die Datei wird nicht abgelegt.
 var ErrDamaged = errors.New("stored content does not match its sha256")
+
+// ErrProtected: Das Ziel liegt in SaveRequest.Protected.
+var ErrProtected = errors.New("target folder is protected")
 
 // SaveRequest beschreibt einen Anhang, der unter export_dir abgelegt wird.
 type SaveRequest struct {
@@ -49,6 +53,10 @@ type SaveRequest struct {
 	// Open öffnet den Inhalt (Blob-Store); er wird zweimal gelesen: einmal
 	// für Typ und Prüfsumme, dann zum Schreiben.
 	Open func() (io.ReadCloser, error)
+	// Protected ist ein Ordner, in dem nie etwas abgelegt wird (A20 Teil 4:
+	// die Kontaktdateien), auch wenn ExportDir über oder in ihm liegt; leer =
+	// keiner. Verglichen wird am aufgelösten Pfad, ohne Groß und Klein.
+	Protected string
 	// DryRun: nur prüfen und den Namen bestimmen, nichts anlegen.
 	DryRun bool
 	// Log nimmt die Warnung auf, wenn die Herkunft der Datei nicht gesetzt
@@ -102,6 +110,9 @@ func SaveAttachment(req SaveRequest) (SaveResult, error) {
 	res := SaveResult{Size: size, SHA256: sum, Blocked: blocked}
 
 	rel := filepath.Join(parts...)
+	if req.Protected != "" && fspath.Within(req.Protected, filepath.Join(req.ExportDir, rel, name)) {
+		return SaveResult{}, ErrProtected
+	}
 	root, err := openExportRoot(req.ExportDir, req.DryRun)
 	if err != nil {
 		return SaveResult{}, err

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -192,32 +191,40 @@ func mergeIDs(a, b []int64) []int64 {
 	return out
 }
 
-// textJobs legt die FTS-Abfragen einer Anfrage an: je positivem Term Wort
-// (mit BM25) und Teilwort, je Ausschluss-Term Wort und Teilwort (nur IDs).
-func textJobs(q search.Query) (pos [][2]*ftsJob, neg [][2]*ftsJob, all []*ftsJob) {
-	add := func(t search.Term, score bool) [2]*ftsJob {
-		var pair [2]*ftsJob
-		if t.Word != "" {
-			sqlText := sqlWordIDs
-			if score {
-				sqlText = sqlWordHits
+// termJobs legt die FTS-Abfragen eines Terms an: Wort (score: mit BM25) und
+// Teilwort; nil, wo der Term diesen Index nicht nutzt.
+func termJobs(t search.Term, score bool) (pair [2]*ftsJob) {
+	if t.Word != "" {
+		pair[0] = &ftsJob{sql: sqlWordIDs, expr: t.Word, score: score}
+		if score {
+			pair[0].sql = sqlWordHits
+		}
+	}
+	if t.Tri != "" {
+		pair[1] = &ftsJob{sql: sqlTriIDs, expr: t.Tri}
+	}
+	return pair
+}
+
+// textJobs legt die FTS-Abfragen einer Anfrage an, je Term der Anfrage ein
+// Paar: positive Terme mit BM25, Ausschluss-Terme nur IDs. all nennt sie in
+// der Reihenfolge der Ausführung (erst die positiven).
+func textJobs(q search.Query) (pairs [][2]*ftsJob, all []*ftsJob) {
+	pairs = make([][2]*ftsJob, len(q.Terms))
+	for _, negated := range []bool{false, true} {
+		for i, t := range q.Terms {
+			if t.Negated != negated {
+				continue
 			}
-			pair[0] = &ftsJob{sql: sqlText, expr: t.Word, score: score}
-			all = append(all, pair[0])
+			pairs[i] = termJobs(t, !negated)
+			for _, j := range pairs[i] {
+				if j != nil {
+					all = append(all, j)
+				}
+			}
 		}
-		if t.Tri != "" {
-			pair[1] = &ftsJob{sql: sqlTriIDs, expr: t.Tri}
-			all = append(all, pair[1])
-		}
-		return pair
 	}
-	for _, t := range q.Positive() {
-		pos = append(pos, add(t, true))
-	}
-	for _, t := range q.Negative() {
-		neg = append(neg, add(t, false))
-	}
-	return pos, neg, all
+	return pairs, all
 }
 
 func jobOut(j *ftsJob) hitList {
@@ -233,15 +240,28 @@ const sqlCandidates = `SELECT m.id, ` + dateExpr + ` FROM json_each(?) j CROSS J
 // searchText führt eine Anfrage mit Texttermen aus (siehe oben).
 func (s *SQLite) searchText(ctx context.Context, p SearchParams) (SearchResult, error) {
 	res := SearchResult{Hits: []SearchHit{}}
-	pos, neg, all := textJobs(p.Query)
+	pairs, all := textJobs(p.Query)
 	if err := s.runAll(ctx, all); err != nil {
 		return res, err
 	}
+	terms := p.Query.Terms
+	if p.Explain {
+		res.ContactMessages = contactOnly(terms, p.contactIDs, func(i int) []int64 {
+			return mergeIDs(jobOut(pairs[i][0]).ids, jobOut(pairs[i][1]).ids)
+		})
+	}
 	var cand hitList
-	for i, pair := range pos {
-		h := unionHits(jobOut(pair[0]), jobOut(pair[1]).ids)
-		if i == 0 {
-			cand = h
+	first := true
+	for i, t := range terms {
+		if t.Negated {
+			continue
+		}
+		h := unionHits(jobOut(pairs[i][0]), jobOut(pairs[i][1]).ids)
+		if c := p.contactIDs[i]; len(c) > 0 {
+			h = unionHits(h, c) // Kontaktname: zählt wie ein Teilwort
+		}
+		if first {
+			cand, first = h, false
 		} else {
 			cand = intersectHits(cand, h)
 		}
@@ -249,26 +269,19 @@ func (s *SQLite) searchText(ctx context.Context, p SearchParams) (SearchResult, 
 			return res, nil
 		}
 	}
-	for _, pair := range neg {
-		cand = subtractIDs(cand, mergeIDs(jobOut(pair[0]).ids, jobOut(pair[1]).ids))
+	for i, t := range terms {
+		if t.Negated {
+			drop := mergeIDs(jobOut(pairs[i][0]).ids, jobOut(pairs[i][1]).ids)
+			cand = subtractIDs(cand, mergeIDs(drop, p.contactIDs[i]))
+		}
 	}
 	if len(cand.ids) == 0 {
 		return res, nil
 	}
 
 	// Konto, Operatoren, Datum.
-	var js strings.Builder
-	js.Grow(len(cand.ids) * 7)
-	js.WriteByte('[')
-	for i, id := range cand.ids {
-		if i > 0 {
-			js.WriteByte(',')
-		}
-		js.WriteString(strconv.FormatInt(id, 10))
-	}
-	js.WriteByte(']')
 	where, wargs := searchWhereOpt(p, false)
-	rows, err := s.db.QueryContext(ctx, sqlCandidates+where, append([]any{js.String()}, wargs...)...)
+	rows, err := s.db.QueryContext(ctx, sqlCandidates+where, append([]any{jsonIDs(cand.ids)}, wargs...)...)
 	if err != nil {
 		return res, fmt.Errorf("store: search filter: %w", err)
 	}
@@ -370,10 +383,16 @@ func (s *SQLite) hitRows(ctx context.Context, ids []any) (map[int64]SearchHit, e
 
 // textSQL beschreibt die Anweisungen des Textpfads (für --explain).
 func textSQL(p SearchParams) string {
-	_, _, all := textJobs(p.Query)
+	_, all := textJobs(p.Query)
 	var parts []string
 	for _, j := range all {
 		parts = append(parts, j.sql)
+	}
+	for _, t := range p.Query.Terms {
+		if t.Contacts != nil {
+			parts = append(parts, `SELECT id, account_id, from_addr FROM messages`) // Kontaktnamen
+			break
+		}
 	}
 	where, _ := searchWhereOpt(p, false)
 	parts = append(parts, sqlCandidates+where, `SELECT … FROM messages m JOIN accounts a … WHERE m.id IN (page)`)

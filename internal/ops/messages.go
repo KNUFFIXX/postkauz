@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KNUFFIXX/postkauz/internal/contacts"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/store"
 	"github.com/KNUFFIXX/postkauz/internal/timefmt"
@@ -81,12 +82,15 @@ type MessageLocation struct {
 // Untrusted-Hülle (seit S1.8).
 type MessageOutput struct {
 	Envelope
-	ID           int64           `json:"id"`
-	Account      string          `json:"account"`
-	MessageID    string          `json:"message_id,omitempty"`
-	ThreadID     int64           `json:"thread_id,omitempty"`
-	Subject      string          `json:"subject"`
-	From         string          `json:"from"`
+	ID        int64  `json:"id"`
+	Account   string `json:"account"`
+	MessageID string `json:"message_id,omitempty"`
+	ThreadID  int64  `json:"thread_id,omitempty"`
+	Subject   string `json:"subject"`
+	From      string `json:"from"`
+	// FromContact: Name des Absenders aus den Kontakten des Betreibers
+	// (A20); fehlt ohne Kontakt. Kein Beweis der Echtheit (siehe Auth).
+	FromContact  string          `json:"from_contact,omitempty"`
 	To           json.RawMessage `json:"to"`
 	Cc           json.RawMessage `json:"cc"`
 	Date         string          `json:"date,omitempty"` // Date-Kopfzeile, sonst INTERNALDATE (RFC 3339)
@@ -138,7 +142,7 @@ const maxHeaderBytes = 256 << 10
 // MessagesGet zeigt eine gespiegelte Nachricht: Metadaten, Flags,
 // Absenderprüfung und Anhänge, dazu entweder den Text oder (headers) die
 // Kopfzeilen der Rohmail. Lesend (R0).
-func MessagesGet(accounts AccountRepo, msgs MessageRepo, blobs BlobReader) Operation {
+func MessagesGet(accounts AccountRepo, msgs MessageRepo, blobs BlobReader, names *contacts.Source) Operation {
 	return Operation{
 		Name:       "messages.get",
 		Scope:      policy.ScopeMailRead,
@@ -163,6 +167,7 @@ func MessagesGet(accounts AccountRepo, msgs MessageRepo, blobs BlobReader) Opera
     ` + envelopeProps + `,
     "id": {"type": "integer"}, "account": {"type": "string"}, "message_id": {"type": "string"},
     "subject": {"type": "string"}, "from": {"type": "string"},
+    ` + fromContactSchema + `,
     "to": {"type": "array"}, "cc": {"type": "array"},
     "date": {"type": "string", "format": "date-time"}, "internal_date": {"type": "string", "format": "date-time"},
     "size": {"type": "integer"},
@@ -237,7 +242,8 @@ func MessagesGet(accounts AccountRepo, msgs MessageRepo, blobs BlobReader) Opera
 			}
 			out := MessageOutput{Envelope: emailEnvelope(), Auth: parseAuthResults(m.AuthResults), Attachments: []AttachmentOutput{},
 				ID: m.ID, Account: m.Account, MessageID: m.MessageID, ThreadID: m.ThreadID, Subject: m.Subject, From: m.From,
-				To: arr(m.To), Cc: arr(m.Cc), Size: m.Size, Keywords: m.Keywords, HasAttachments: m.HasAttachments,
+				FromContact: names.View().Name(m.Account, m.From),
+				To:          arr(m.To), Cc: arr(m.Cc), Size: m.Size, Keywords: m.Keywords, HasAttachments: m.HasAttachments,
 				DeletedRemote: !m.DeletedRemoteAt.IsZero(), RemoteStatus: m.RemoteStatus, Flags: []string{}, Mailboxes: []MessageLocation{},
 				Tags: m.Tags, PendingFlags: m.PendingFlags}
 			if out.Tags == nil {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/KNUFFIXX/postkauz/internal/blob"
+	"github.com/KNUFFIXX/postkauz/internal/brand"
 	"github.com/KNUFFIXX/postkauz/internal/export"
 	"github.com/KNUFFIXX/postkauz/internal/magic"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
@@ -144,8 +145,10 @@ func AttachmentsSave(d Deps) Operation {
 			}
 			res, err := export.SaveAttachment(export.SaveRequest{ExportDir: d.ExportDir, Subdir: in.Subdir, Filename: a.Filename,
 				Fallback: "attachment-" + itoa(a.ID) + ext, DeclaredType: a.DeclaredType, Executable: a.Executable, SHA256: a.SHA256,
-				Open: func() (io.ReadCloser, error) { return d.Blobs.Get(a.SHA256) }, DryRun: call.DryRun, Log: d.Log})
+				Open: func() (io.ReadCloser, error) { return d.Blobs.Get(a.SHA256) }, DryRun: call.DryRun, Log: d.Log, Protected: d.Contacts.Dir()})
 			switch {
+			case errors.Is(err, export.ErrProtected):
+				return nil, deniedErr("contacts_dir", "the target lies in the contacts folder of %s; nothing is ever saved there", brand.Name)
 			case errors.Is(err, export.ErrOutside):
 				return nil, deniedErr("outside_export_dir", "subdir must stay below export_dir: no .., no absolute path, no symbolic link")
 			case errors.Is(err, export.ErrInvalidSubdir):
