@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/KNUFFIXX/postkauz/internal/contacts"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/store"
 )
@@ -31,7 +32,7 @@ const (
 // einem Datum. Lesend (R0). Scope mail:read (wie mailboxes.list; der
 // Ordner wird per ID aus dessen Ausgabe gewählt). Angeboten als MCP-Resource
 // mail://{account}/mailbox/{id}/overview und als CLI mailbox overview.
-func MailboxesOverview(accounts AccountRepo, boxes MailboxRepo, repo SearchRepo) Operation {
+func MailboxesOverview(accounts AccountRepo, boxes MailboxRepo, repo SearchRepo, names *contacts.Source) Operation {
 	return Operation{
 		Name:       "mailboxes.overview",
 		Scope:      policy.ScopeMailRead,
@@ -117,12 +118,13 @@ func MailboxesOverview(accounts AccountRepo, boxes MailboxRepo, repo SearchRepo)
 				}
 				query += " after:" + t.Local().Format("2006-01-02")
 			}
+			view := names.View()
 			out := MailboxOverviewOutput{Envelope: emailEnvelope(), Account: a.Name, Mailbox: path}
-			if out.Unread, err = runSearch(ctx, accounts, repo, searchInput{Query: query, Account: a.Name, Mailbox: path, Limit: in.Limit}); err != nil {
+			if out.Unread, err = runSearch(ctx, accounts, repo, view, searchInput{Query: query, Account: a.Name, Mailbox: path, Limit: in.Limit}); err != nil {
 				return nil, err
 			}
 			query = "is:read" + query[len("is:unread"):]
-			if out.Read, err = runSearch(ctx, accounts, repo, searchInput{Query: query, Account: a.Name, Mailbox: path, Limit: in.Limit}); err != nil {
+			if out.Read, err = runSearch(ctx, accounts, repo, view, searchInput{Query: query, Account: a.Name, Mailbox: path, Limit: in.Limit}); err != nil {
 				return nil, err
 			}
 			return out, nil

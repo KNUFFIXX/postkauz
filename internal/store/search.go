@@ -48,6 +48,11 @@ type SearchParams struct {
 	// Own: eigene Adressen der Konten (OwnAddrs), nur für is:scheduled
 	// (A10 Teil 3); Bezugszeit ist Now (Termin mehr als 2 Minuten danach).
 	Own []OwnAddr
+	// Explain: SearchResult.ContactMessages füllen (A20 Teil 3 (e)).
+	Explain bool
+	// contactIDs: je Term der Anfrage die Nachrichten passender Kontakte
+	// (contactHits; setzt Search).
+	contactIDs [][]int64
 }
 
 // ScheduledLead: Eine Nachricht ist geplant, wenn ihr INTERNALDATE mehr als
@@ -85,16 +90,29 @@ type SearchResult struct {
 	// Total zählt alle Treffer der Anfrage (bei Relevanzsortierung 0, wenn
 	// die Seite leer ist).
 	Total int
+	// ContactMessages (nur mit Explain): je Term der Anfrage die Zahl der
+	// Nachrichten, die nur über einen Kontakt dazukommen, vor den übrigen
+	// Filtern; -1 = Term ohne Kontaktsuche.
+	ContactMessages []int
 }
 
 const dateExpr = `COALESCE(m.date_header, m.internal_date, 0)`
 
 // Search führt eine übersetzte Anfrage aus.
 func (s *SQLite) Search(ctx context.Context, p SearchParams) (SearchResult, error) {
+	var err error
+	if p.contactIDs, err = s.contactHits(ctx, p.Query.Terms, p.AccountID); err != nil {
+		return SearchResult{Hits: []SearchHit{}}, err
+	}
 	if len(p.Query.Positive()) > 0 {
 		return s.searchText(ctx, p)
 	}
 	res := SearchResult{Hits: []SearchHit{}}
+	if p.Explain {
+		if res.ContactMessages, err = s.contactOnlyNegative(ctx, p); err != nil {
+			return res, err
+		}
+	}
 	sqlText, args := buildSearch(p)
 	rows, err := s.db.QueryContext(ctx, sqlText, args...)
 	if err != nil {
@@ -154,9 +172,12 @@ func searchWhereOpt(p SearchParams, negatives bool) (string, []any) {
 		where = append(where, cond)
 		args = append(args, a...)
 	}
-	for _, t := range p.Query.Negative() {
+	for i, t := range p.Query.Terms {
 		if !negatives {
 			break
+		}
+		if !t.Negated {
+			continue
 		}
 		var parts []string
 		if t.Word != "" {
@@ -168,6 +189,13 @@ func searchWhereOpt(p SearchParams, negatives bool) (string, []any) {
 			args = append(args, t.Tri)
 		}
 		where = append(where, `m.id NOT IN (`+strings.Join(parts, ` UNION ALL `)+`)`)
+		if t.Contacts != nil {
+			var ids []int64
+			if i < len(p.contactIDs) { // fehlt bei SearchSQL (explain)
+				ids = p.contactIDs[i]
+			}
+			where, args = append(where, notContactsSQL), append(args, jsonIDs(ids))
+		}
 	}
 	if len(where) == 0 {
 		return "", nil

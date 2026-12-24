@@ -66,6 +66,8 @@ Stand: S3.8 (29.10.2026; **Schema 22**, Schnitt 3 komplett, Release-Kandidat 0.3
 
 Regeln und Regelläufe (ab S4), Embeddings, Kalender und Kontakte, Snooze, Versandwarteschlange (kein Versand im MVP). Tabellen entstehen mit dem Schnitt, der sie braucht, per neuer Migration.
 
+**Kontaktnamen (A20) stehen bewusst nicht in der Datenbank**, auch nicht im Suchindex: Sie kommen bei jeder Ausgabe aus `<Datenordner>/contacts/<konto>.vcf` und liegen nur im Speicher ([cli.md](cli.md) Abschnitt 2p). `messages.from_addr` und `threads.participants` bleiben, wie sie im Kopf stehen. `from:` vergleicht dafür die Adressen der Nachrichten mit den passenden Kontakten, statt den Index zu fragen.
+
 ## Blob-Store
 
 Rohmails (`.eml`) und Anhänge liegen **als Dateien** unter `<datenverzeichnis>/blobs/`.

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KNUFFIXX/postkauz/internal/contacts"
 	"github.com/KNUFFIXX/postkauz/internal/extract"
 	"github.com/KNUFFIXX/postkauz/internal/policy"
 	"github.com/KNUFFIXX/postkauz/internal/store"
@@ -17,9 +18,11 @@ import (
 
 // ThreadMessageOutput ist eine Nachricht in threads.get.
 type ThreadMessageOutput struct {
-	ID             int64    `json:"id"`
-	Date           string   `json:"date,omitempty"`
-	From           string   `json:"from"`
+	ID   int64  `json:"id"`
+	Date string `json:"date,omitempty"`
+	From string `json:"from"`
+	// FromContact: Name aus den Kontakten des Betreibers (A20).
+	FromContact    string   `json:"from_contact,omitempty"`
 	Subject        string   `json:"subject"`
 	Flags          []string `json:"flags"`
 	HasAttachments bool     `json:"has_attachments"`
@@ -47,16 +50,21 @@ type ThreadMessageOutput struct {
 // ThreadOutput ist die Ausgabe von threads.get (in der Untrusted-Hülle).
 type ThreadOutput struct {
 	Envelope
-	ID           int64                 `json:"id"`
-	Account      string                `json:"account"`
-	Subject      string                `json:"subject"` // Betreff der ersten Nachricht
-	MessageCount int                   `json:"message_count"`
-	FirstDate    string                `json:"first_date,omitempty"`
-	LastDate     string                `json:"last_date,omitempty"`
-	Participants []string              `json:"participants"`
-	Messages     []ThreadMessageOutput `json:"messages"`
+	ID           int64    `json:"id"`
+	Account      string   `json:"account"`
+	Subject      string   `json:"subject"` // Betreff der ersten Nachricht
+	MessageCount int      `json:"message_count"`
+	FirstDate    string   `json:"first_date,omitempty"`
+	LastDate     string   `json:"last_date,omitempty"`
+	Participants []string `json:"participants"`
+	// ParticipantContacts: Kontaktnamen der Beteiligten, die einen haben
+	// (A20); fehlt sonst.
+	ParticipantContacts []ParticipantContact  `json:"participant_contacts,omitempty"`
+	Messages            []ThreadMessageOutput `json:"messages"`
 	// MessagesOmitted: so viele ältere Nachrichten fehlen wegen max_messages.
 	MessagesOmitted int `json:"messages_omitted"`
+	// ContactsOn: Das Konto hat eine Kontaktdatei (nur für die CLI).
+	ContactsOn bool `json:"-"`
 }
 
 // rfc3339 ist ein Zeitpunkt in Ausgaben (JSON, MCP) als RFC 3339; seit A15
@@ -68,7 +76,7 @@ func rfc3339(t time.Time) string {
 
 // ThreadsGet zeigt einen Thread mit seinen Nachrichten (nach Datum),
 // wahlweise mit dem neuen Text jeder Nachricht ohne Zitate. Lesend (R0).
-func ThreadsGet(msgs MessageRepo) Operation {
+func ThreadsGet(msgs MessageRepo, names *contacts.Source) Operation {
 	return Operation{
 		Name:       "threads.get",
 		Scope:      policy.ScopeMailRead,
@@ -95,8 +103,11 @@ func ThreadsGet(msgs MessageRepo) Operation {
     "message_count": {"type": "integer"}, "first_date": {"type": "string", "format": "date-time"},
     "last_date": {"type": "string", "format": "date-time"},
     "participants": {"type": "array", "items": {"type": "string"}},
+    "participant_contacts": {"type": "array", "description": "participants that are in the user's own contacts; see from_contact", "items": {"type": "object",
+      "properties": {"participant": {"type": "string", "description": "entry of participants"}, "contact": {"type": "string"}}, "required": ["participant", "contact"]}},
     "messages": {"type": "array", "items": {"type": "object", "properties": {
       "id": {"type": "integer"}, "date": {"type": "string", "format": "date-time"}, "from": {"type": "string"},
+      ` + fromContactSchema + `,
       "subject": {"type": "string"}, "flags": {"type": "array", "items": {"type": "string"}},
       "has_attachments": {"type": "boolean", "description": "Content-Disposition attachment only; photos from phone apps often come inline, see has_photos"}, "has_photos": {"type": "boolean", "description": "at least one photo, inline or attached (not a logo or icon)"}, "deleted_remote": {"type": "boolean"}, "remote_status": {"type": "string", "enum": ["present", "imported_only", "deleted_remote"]}, "snippet": {"type": "string"},
       "roles": {"type": "array", "items": {"type": "string"}, "description": "roles of the mailboxes holding the message (sent = sent)"},
@@ -163,6 +174,13 @@ func ThreadsGet(msgs MessageRepo) Operation {
 			if out.Participants == nil {
 				out.Participants = []string{}
 			}
+			view := names.View()
+			out.ContactsOn = view.On(th.Account)
+			for _, p := range out.Participants {
+				if n := view.Name(th.Account, p); n != "" {
+					out.ParticipantContacts = append(out.ParticipantContacts, ParticipantContact{Participant: p, Contact: n})
+				}
+			}
 			if len(list) > 0 {
 				out.Subject = list[0].Subject
 			}
@@ -187,7 +205,7 @@ func ThreadsGet(msgs MessageRepo) Operation {
 				return nil, err
 			}
 			for _, m := range list {
-				tm := ThreadMessageOutput{ID: m.ID, Date: rfc3339(m.Date), From: m.From, Subject: m.Subject, Flags: []string{},
+				tm := ThreadMessageOutput{ID: m.ID, Date: rfc3339(m.Date), From: m.From, FromContact: view.Name(th.Account, m.From), Subject: m.Subject, Flags: []string{},
 					HasAttachments: m.HasAttachments, HasPhotos: m.HasPhotos, DeletedRemote: m.DeletedRemote, RemoteStatus: m.RemoteStatus, Snippet: m.Snippet,
 					Roles: roles[m.ID], Template: templates[m.ID]}
 				if tm.Roles == nil {

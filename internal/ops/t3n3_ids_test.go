@@ -9,7 +9,7 @@ import (
 // nehmen keine ID über 2^53-1 an (sonst stand sie als Ziel im Audit, und
 // ein JSON-Leser mit Gleitkommazahlen rundet sie).
 func TestT3N3IDUpperBound(t *testing.T) {
-	for _, op := range []Operation{ThreadsGet(nil), AttachmentsText(nil, nil, nil, nil)} {
+	for _, op := range []Operation{ThreadsGet(nil, nil), AttachmentsText(nil, nil, nil, nil)} {
 		if err := op.validateInput(json.RawMessage(`{"id": 9007199254740991}`)); err != nil {
 			t.Errorf("%s with id 2^53-1: %v", op.Name, err)
 		}

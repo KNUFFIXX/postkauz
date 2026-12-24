@@ -388,6 +388,33 @@ Werte außerhalb der Grenzen halten jedes Kommando beim Start auf (`config: data
 2. **`cleaned` und `cleanup_deferred` fehlen** in der Ausgabe von `sync --json`.
 3. **Aktionen:** A19 legt keine neue Herkunft an; die Prüfung aus 1.7c (keine Aktion `draft_update`/`draft_discard` offen) gilt weiter.
 
+### 1.7l Kontaktnamen und Rückweg von 0.3.0-rc18 auf 0.3.0-rc17 (A20)
+
+0.3.0-rc18 zeigt bei Absendern den Namen aus den eigenen Kontakten, wenn für das Konto eine Kontaktdatei da ist ([cli.md](cli.md) Abschnitt 2p). Nach dem Tausch ändert sich ohne Datei nichts.
+
+**Datei anlegen.** Der Ort ist `<Datenordner>\contacts\<konto>.vcf`; `<konto>` ist der Name aus `postkauz.exe accounts list`. Der Ordner `contacts` entsteht nicht von selbst.
+
+- *Von Hand:* contacts.google.com öffnen, links „Exportieren“, „Alle Kontakte“, „vCard (für iOS-Kontakte)“. Die Datei unter dem neuen Namen in den Ordner legen.
+- *Von selbst:* Ein Skript außerhalb dieses Programms schreibt die Datei regelmäßig neu. PostKauz selbst meldet sich nie bei Google Kontakte an.
+
+**Nur Kontakte des passenden Google-Kontos** in die Datei eines Kontos legen, private Kontakte nicht in ein Konto, das andere mitlesen.
+
+**Datei ersetzen:** unter einem anderen Namen in denselben Ordner schreiben, dann umbenennen. So liest PostKauz nie eine halbe Datei. Passiert es doch, gilt die letzte gute Fassung weiter, bis die Datei wieder lesbar ist; ein neu gestartetes Programm zeigt bis dahin keine Kontaktnamen. Der Zwischenname darf nicht auf `.vcf` enden, sonst meldet `doctor` ihn als Datei ohne Konto. Meldet Windows beim Ersetzen oder Löschen, die Datei sei in Gebrauch, liest PostKauz sie gerade: nach einigen Sekunden wiederholen.
+
+**Abschalten:** die Datei löschen. Die Namen sind beim nächsten Aufruf weg.
+
+**Prüfen:** `postkauz.exe doctor` nennt je Konto die Zeile `contacts: …`. Viele mehrdeutige Adressen heißen: Dieselbe Adresse steht unter verschiedenen Namen in den Kontakten; diese Absender erscheinen wie bisher.
+
+**Sicherung:** `backup create` nimmt `contacts/` nicht mit, weil sich die Datei jederzeit neu holen lässt. Nach einem Wiederherstellen die Datei neu anlegen.
+
+**Rückweg auf 0.3.0-rc17** (`postkauz-rc17.exe`; Skript: [abnahme_D26.md](abnahme_D26.md) Abschnitt 6): **nichts zu tun.** Schema 22 bleibt, es gibt keinen neuen Schlüssel in der Konfiguration, rc17 übergeht den Ordner `contacts`. Zu beachten:
+
+1. **`from_contact` und `participant_contacts` fehlen**, `from:` findet nur noch, was im Kopf der Mail steht.
+2. **Anhang-Sperre:** rc17 kennt die Sperre für `contacts/` nicht. Liegt `attach_dir` über dem Datenordner, schützt dort nur die allgemeine Regel für den Datenordner. Ist `attach_dir` der Datenordner selbst, die Kontaktdatei vor dem Rückweg löschen.
+3. **Aktionen:** A20 legt keine neue Herkunft an; die Prüfung aus 1.7c (keine Aktion `draft_update`/`draft_discard` offen) gilt weiter.
+
+**Rückweg von 0.3.0-rc19 auf 0.3.0-rc18** (`postkauz-rc18.exe`; Skript: [abnahme_D27.md](abnahme_D27.md) Abschnitt 6): **nichts zu tun.** Kontaktdatei und Datenbank bleiben, rc18 liest nur kaputte Absenderköpfe weniger streng.
+
 ### 1.8 Zusammenspiel mit dem Audit-Export
 
 Beide Aufgaben vertragen sich: Der Audit-Export liest nur das Audit und schreibt Dateien an den zweiten Ort; der Dauer-Sync hält nur die Sperren der Konten. Richte den Export ein, wie im README („Daily audit export“) beschrieben, mit **denselben** Pfaden:

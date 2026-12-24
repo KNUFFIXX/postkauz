@@ -4,6 +4,40 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/); Versionier
 
 ## [Unreleased]
 
+### 0.3.0-rc19 (in Arbeit) – Nachbesserung zu A20
+
+#### Added
+
+- **Abnahme D27** ([abnahme_D27.ps1](docs/abnahme_D27.ps1), [abnahme_D27.md](docs/abnahme_D27.md)), wie D26 mit neuen Versionen.
+
+#### Fixed
+
+- **Falscher Absender bei gebauten kaputten Köpfen:** Ein einzelnes Anführungszeichen im Namen verschob die Paare; aus `Meier 24" <"x,anna@example.org,y"@evil.invalid>` wurde `anna@example.org`. Eine Domain, die hinter Leerraum oder Kommentar weitergeht (`anna@example.org (x) .evil.invalid`), wurde abgeschnitten gelesen. Der Rückfall setzt rohe Umlaute jetzt zuerst um und liest den Kopf noch einmal nach Vorschrift; scheitert auch das, nimmt er nur drei enge Formen an ([sicherheit.md](docs/sicherheit.md), „Kaputte Köpfe“), sonst bleibt der Absender leer.
+
+#### Changed
+
+- **Namen in Köpfen mit rohem Umlaut** sind vollständiger: `Müller, Hans <…>` hieß bisher nur „Hans“, `Müller <Firma> <…>` nur „Müller“. Kommentare in runden Klammern fallen dagegen weg.
+
+### 0.3.0-rc18 – Auftrag A20 „Kontaktname statt Absendername“
+
+Auftrag A20 (24.12.2026, Zweig `claude/a20-kontaktnamen`, Basis `main` `fcc8996`). Kein Schema-Upgrade (Schema 22), keine neue Abhängigkeit, keine neue Operation, kein neues MCP-Werkzeug, kein neuer Konfigurationsschlüssel, keine neue Ausnahme zu ADR-009. Entschiedene Frage 113 (Einspruch bis zum Merge). Haltepunkt: Gegenprüfung, danach Abnahme D26 nach Entscheid des Betreibers ([abnahme_D26.md](docs/abnahme_D26.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7l. Prüfläufe und Prüfsummen des Builds stehen im PR.
+
+#### Added
+
+- **Namen aus den eigenen Kontakten:** Liegt für ein Konto `contacts/<konto>.vcf` im Datenordner, nennen `messages.search`, `mailboxes.overview`, `threads.get` und `messages.get` in `from_contact` den Namen aus den Kontakten, `threads.get` auch in `participant_contacts`. Die CLI zeigt `Name <adresse> [contact]`. Ohne Datei bleibt jede Ausgabe wie vorher.
+- **`from:` findet auch über den Kontaktnamen**, `-from:` schließt danach aus; `explain` nennt `contact_messages`.
+- **`doctor`** nennt je Konto die Kontaktdatei in Zahlen (`contacts`) und warnt bei nicht lesbaren, alten und falsch benannten Dateien.
+- **Abnahme D26** ([abnahme_D26.ps1](docs/abnahme_D26.ps1), [abnahme_D26.md](docs/abnahme_D26.md)).
+
+#### Changed
+
+- **`contacts/` ist gesperrt:** als Anhang (`attach_denied`) und als Ziel von `attach save` (`contacts_dir`).
+- **`Sender` und `Reply-To` in kaputten Köpfen** lesen sich strenger; die Antwortadresse solcher Mails kann sich dadurch ändern. Der gespeicherte Bestand wird nicht neu aufbereitet; eine Antwort liest die Rohmail neu und nimmt auch bei alten Mails die neue Regel.
+
+#### Fixed
+
+- **Falscher Absender bei kaputtem Kopf:** Aus `anna@example.org <x@evil.invalid>` wurde `anna@example.org`, wenn sich der Kopf nicht nach Vorschrift lesen ließ. Jetzt zählt die Adresse in den spitzen Klammern; ist sie nicht eindeutig (auch bei zwei Klammern mit verschiedenen Adressen), bleibt der Absender leer.
+
 ### 0.3.0-rc17 (in Arbeit) – Auftrag A19 „Schriftgröße 0 außen, lesbar innen“
 
 Auftrag A19 (23.12.2026, Zweig `claude/a19-schriftgroesse`, Basis `main` `d0b24bb`). Kein Schema-Upgrade (Schema 22), keine neue Abhängigkeit, keine neue Operation, kein neues MCP-Werkzeug, kein neuer Konfigurationsschlüssel, keine neue Ausnahme zu ADR-009. Entschiedene Frage 112 (Einspruch bis zum Merge). Haltepunkt: Gegenprüfung, danach Abnahme D25 nach Entscheid des Betreibers ([abnahme_D25.md](docs/abnahme_D25.md)); Rückweg nach [betrieb.md](docs/betrieb.md) 1.7k. Prüfläufe und Prüfsummen des Builds stehen im PR.

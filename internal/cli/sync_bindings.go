@@ -570,6 +570,9 @@ func renderShow(w io.Writer, out any) error {
 		fmt.Fprintf(tw, "template:\tyes (Gmail template, not a draft)\n") // A16
 	}
 	fmt.Fprintf(tw, "from:\t%s\n", termLine(o.From))
+	if o.FromContact != "" {
+		fmt.Fprintf(tw, "contact:\t%s\n", termLine(o.FromContact)) // A20: Name aus den eigenen Kontakten
+	}
 	fmt.Fprintf(tw, "to:\t%s\n", termLine(addrList(o.To)))
 	if cc := addrList(o.Cc); cc != "" {
 		fmt.Fprintf(tw, "cc:\t%s\n", termLine(cc))
@@ -710,7 +713,15 @@ func renderThread(w io.Writer, out any) error {
 	fmt.Fprintf(w, "thread %d (account %s): %s\n", o.ID, termLine(o.Account), termLine(o.Subject))
 	fmt.Fprintf(w, "%d messages, %s to %s\n", o.MessageCount, o.FirstDate, o.LastDate)
 	if len(o.Participants) > 0 {
-		fmt.Fprintf(w, "participants: %s\n", strings.Join(termLines(o.Participants), ", "))
+		names := make(map[string]string, len(o.ParticipantContacts))
+		for _, p := range o.ParticipantContacts {
+			names[p.Participant] = p.Contact
+		}
+		list := make([]string, len(o.Participants))
+		for i, p := range o.Participants {
+			list[i] = senderText(p, names[p], o.ContactsOn, 0)
+		}
+		fmt.Fprintf(w, "participants: %s\n", strings.Join(list, ", "))
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tDATE\tFROM\tSUBJECT\tFLAGS")
@@ -722,7 +733,7 @@ func renderThread(w io.Writer, out any) error {
 		if m.HasPhotos {
 			flags = strings.Trim(flags+",photo", ",")
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", m.ID, m.Date, termLine(m.From), termLine(m.Subject)+stateMarks(m.Roles, m.ScheduledFor, m.Template), flags)
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", m.ID, m.Date, senderText(m.From, m.FromContact, o.ContactsOn, 0), termLine(m.Subject)+stateMarks(m.Roles, m.ScheduledFor, m.Template), flags)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -734,7 +745,7 @@ func renderThread(w io.Writer, out any) error {
 		if m.Text == nil {
 			continue
 		}
-		fmt.Fprintf(w, "--- %d: %s ---\n", m.ID, termLine(m.From))
+		fmt.Fprintf(w, "--- %d: %s ---\n", m.ID, senderText(m.From, m.FromContact, o.ContactsOn, 0))
 		if m.HiddenTextRemoved {
 			fmt.Fprintln(w, "(hidden text removed)")
 		}

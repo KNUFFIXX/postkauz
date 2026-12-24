@@ -4,3 +4,5 @@
 *.eml -text
 # Git-Hooks laufen über sh: LF auch in einem Windows-Arbeitsbaum
 .githooks/* text eol=lf
+# Feste Erwartungswerte der Tests: LF auch in einem Windows-Arbeitsbaum
+*.golden text eol=lf
