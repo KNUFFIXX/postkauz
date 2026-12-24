@@ -95,7 +95,7 @@ func TestA20BrokenListsAndRecipients(t *testing.T) {
 // Der Kopf kommt von Fremden: Der Aufwand muss mit der Länge linear wachsen.
 // Ein quadratischer Rückfall brauchte hier Minuten statt Millisekunden.
 func TestA20BrokenSenderIsLinear(t *testing.T) {
-	for _, unit := range []string{"<", ">", "<,", "<>", "(", "\"", "()", "\"\"", "<a@b.de>", "a@b.de,", "a@b.de ", "<(", "@"} {
+	for _, unit := range []string{"<", ">", "<,", "<>", "(", "\"", "()", "\"\"", "<a@example.org>", "a@example.org,", "a@example.org ", "<(", "@"} {
 		head := "M\xfcller " + strings.Repeat(unit, 1000*1000/len(unit))
 		done := make(chan struct{})
 		go func() {
