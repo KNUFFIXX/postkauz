@@ -69,7 +69,7 @@
     <Nr> ...", "INFO <Nr> ..." oder "SKIP <Nr> ...". Adressen, Mailtext und
     Betreff von Mails, Ordnernamen, Schluessel, Konto- und Aufgabennamen
     stehen nie im Protokoll (Konten als "Konto <n>", Aufgaben als "Aufgabe
-    <n>"), Pfade nur als Platzhalter. Vorletzte Zeile (Teil A): "Stand:
+    <n>"), Pfade nur als Platzhalter. Kurz davor (Teil A): "Stand:
     <Programm> meldet ...; postkauz-rc17.exe: ..."; letzte Zeile: "D26: <n>
     OK, <m> FAIL, <w> WARN, <s> SKIP". Exit 0 nur ohne FAIL.
 
@@ -1399,7 +1399,15 @@ function Remove-ContactFile {
     $ok = $true
     foreach ($p in @($script:ContactTemp, $(if ($script:ContactPlaced) { $script:ContactTarget } else { '' }))) {
         if (-not $p) { continue }
-        try { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction Stop } } catch { $ok = $false }
+        # PostKauz kann die Datei gerade lesen: bis zu fuenf Versuche.
+        for ($i = 1; $i -le 5; $i++) {
+            try {
+                if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction Stop }
+                break
+            } catch {
+                if ($i -eq 5) { $ok = $false } else { Start-Sleep -Seconds 1 }
+            }
+        }
     }
     if ($script:ContactDirMade -and (Test-Path -LiteralPath $script:ContactDirMade)) {
         try { if (@(Get-ChildItem -LiteralPath $script:ContactDirMade -Force).Count -eq 0) { Remove-Item -LiteralPath $script:ContactDirMade -ErrorAction Stop } } catch { }
@@ -2859,13 +2867,14 @@ function Invoke-TeilC {
     Add-Check 'C.2' 'doctor liest die Kontaktdatei und nennt mehr als 0 Adressen mit Namen' ($null -ne $c -and [bool] $c.readable -and [int] $c.addresses -gt 0) $(if ($null -ne $c) { 'lesbar: ' + [bool] $c.readable + ', Adressen mit Namen ' + [int] $c.addresses + ', mehrdeutig ' + [int] $c.ambiguous + ', uebersprungene Karten ' + [int] $c.skipped_cards } else { 'doctor nennt keine Kontaktdatei fuer dieses Konto' })
     $n = Get-ProbeSender $acc
     Add-Check 'C.3' 'show, thread und search nennen from_contact bei der Probe-Nachricht' ([bool] $n.Show.Contact -and [bool] $n.Thread.Contact -and [bool] $n.Search.Contact) ('show: ' + [bool] $n.Show.Contact + ', thread: ' + [bool] $n.Thread.Contact + ', search: ' + [bool] $n.Search.Contact)
-    Add-Check 'C.4' 'alle drei nennen denselben Kontaktnamen' ($n.Show.Contact -ceq $n.Thread.Contact -and $n.Show.Contact -ceq $n.Search.Contact)
+    if (-not $n.Show.Contact) { Add-Skip 'C.4' 'Vergleich der Kontaktnamen entfaellt (kein from_contact)' }
+    else { Add-Check 'C.4' 'alle drei nennen denselben Kontaktnamen' ($n.Show.Contact -ceq $n.Thread.Contact -and $n.Show.Contact -ceq $n.Search.Contact) }
     Add-Check 'C.5' 'from ist in allen drei Ausgaben unveraendert' ($n.Show.Ok -and $n.Thread.Ok -and $n.Search.Ok -and $n.Show.From -ceq $b.Show.From -and $n.Thread.From -ceq $b.Thread.From -and $n.Search.From -ceq $b.Search.From)
     $name = $n.Show.Contact
     if (-not $name) {
         Add-Skip 'C.6' 'Suche nach dem Kontaktnamen entfaellt (kein from_contact)'
-    } elseif ($name.Length -lt 3 -or $name.Contains('"')) {
-        Add-Warn 'C.6' 'Suche nach dem Kontaktnamen entfaellt: Der Name hat unter 3 Zeichen oder enthaelt ein Anfuehrungszeichen'
+    } elseif (($name.Trim() -replace '([ao])e', '$1').Length -lt 3 -or $name.Contains('"')) {
+        Add-Warn 'C.6' 'Suche nach dem Kontaktnamen entfaellt: Der Name hat unter 3 Zeichen (ae und oe zaehlen als eines) oder enthaelt ein Anfuehrungszeichen'
     } else {
         $h = Get-Hits $script:ExeFull $acc ('thread:' + $n.ThreadId + ' from:"' + $name + '"') 500
         $hit = @($h.List | Where-Object { [string] $_.id -eq $ProbeContactMessage }).Count

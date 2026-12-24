@@ -392,14 +392,14 @@ Werte außerhalb der Grenzen halten jedes Kommando beim Start auf (`config: data
 
 0.3.0-rc18 zeigt bei Absendern den Namen aus den eigenen Kontakten, wenn für das Konto eine Kontaktdatei da ist ([cli.md](cli.md) Abschnitt 2p). Nach dem Tausch ändert sich ohne Datei nichts.
 
-**Datei anlegen.** Der Ort ist `<Datenordner>\contacts\<konto>.vcf`; `<konto>` ist der Name aus `postkauz.exe account list`. Der Ordner `contacts` entsteht nicht von selbst.
+**Datei anlegen.** Der Ort ist `<Datenordner>\contacts\<konto>.vcf`; `<konto>` ist der Name aus `postkauz.exe accounts list`. Der Ordner `contacts` entsteht nicht von selbst.
 
 - *Von Hand:* contacts.google.com öffnen, links „Exportieren“, „Alle Kontakte“, „vCard (für iOS-Kontakte)“. Die Datei unter dem neuen Namen in den Ordner legen.
 - *Von selbst:* Ein Skript außerhalb dieses Programms schreibt die Datei regelmäßig neu. PostKauz selbst meldet sich nie bei Google Kontakte an.
 
 **Nur Kontakte des passenden Google-Kontos** in die Datei eines Kontos legen, private Kontakte nicht in ein Konto, das andere mitlesen.
 
-**Datei ersetzen:** unter einem anderen Namen in denselben Ordner schreiben, dann umbenennen. So liest PostKauz nie eine halbe Datei. Passiert es doch, gilt die letzte gute Fassung weiter, bis die Datei wieder lesbar ist; ein neu gestartetes Programm zeigt bis dahin keine Kontaktnamen. Der Zwischenname darf nicht auf `.vcf` enden, sonst meldet `doctor` ihn als Datei ohne Konto.
+**Datei ersetzen:** unter einem anderen Namen in denselben Ordner schreiben, dann umbenennen. So liest PostKauz nie eine halbe Datei. Passiert es doch, gilt die letzte gute Fassung weiter, bis die Datei wieder lesbar ist; ein neu gestartetes Programm zeigt bis dahin keine Kontaktnamen. Der Zwischenname darf nicht auf `.vcf` enden, sonst meldet `doctor` ihn als Datei ohne Konto. Meldet Windows beim Ersetzen oder Löschen, die Datei sei in Gebrauch, liest PostKauz sie gerade: nach einigen Sekunden wiederholen.
 
 **Abschalten:** die Datei löschen. Die Namen sind beim nächsten Aufruf weg.
 

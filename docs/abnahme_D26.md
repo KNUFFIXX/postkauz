@@ -53,7 +53,7 @@ Das Skript ändert die Konfiguration nicht, sperrt die Datenbank nie absichtlich
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\PostKauz\d26\abnahme_D26.ps1' -Exe '<Ordner des Programms>\postkauz.exe' -DataDir '<Datenordner>' -Config '<Datenordner>\config.toml' -NewExe 'C:\PostKauz\d26\postkauz-windows-amd64.exe' -ExpectSha256 '<SHA256 des Builds 0.3.0-rc18>' -Accounts <konto1>,<konto2>,<konto3> -Tasks "<Aufgabe 1>,<Aufgabe 2>,<Aufgabe 3>,<Aufgabe 4>,<Aufgabe 5>" -KeepStdioMcp -OldVersion 0.0.0-probe -LogFile 'C:\PostKauz\d26\D26_lesetest.txt'
    ```
 
-   Erwartet: **genau zwei FAIL** (0.4: altes Programm meldet nicht `0.0.0-probe`; E.2: Teil 3 lief nicht), die Zeilen `Abbruch: Voraussetzungen fehlen; nichts geaendert` und `Ergebnis: nichts geaendert (…)`, als vorletzte Zeile `Stand: <Programm> meldet 0.3.0-rc17; postkauz-rc17.exe: fehlt`, als letzte `D26: <n> OK, 2 FAIL, <w> WARN, <s> SKIP`. Darunter **OK 0.0b** (Administratorrechte), OK 0.3b (`go1.27.5`) und INFO 0.19 (0 Kontaktdateien). Der Lesetest ändert nichts außer den üblichen Einträgen in Audit und Log. WARN in 0.6b, 0.6d, 0.8, 0.9, 0.10, 0.12 oder 0.14 sind erlaubt; WARN 0.19 heißt, dass schon eine Kontaktdatei da ist; Claude nennt es. Kein echter Pfad und kein Kontoname im Protokoll. Jeder weitere FAIL: nicht tauschen, melden.
+   Erwartet: **genau zwei FAIL** (0.4: altes Programm meldet nicht `0.0.0-probe`; E.2: Teil 3 lief nicht), die Zeilen `Abbruch: Voraussetzungen fehlen; nichts geaendert` und `Ergebnis: nichts geaendert (…)`, gegen Ende die Zeile `Stand: <Programm> meldet 0.3.0-rc17; postkauz-rc17.exe: fehlt`, als letzte `D26: <n> OK, 2 FAIL, <w> WARN, <s> SKIP`. Darunter **OK 0.0b** (Administratorrechte), OK 0.3b (`go1.27.5`) und INFO 0.19 (0 Kontaktdateien). Der Lesetest ändert nichts außer den üblichen Einträgen in Audit und Log. WARN in 0.6b, 0.6d, 0.8, 0.9, 0.10, 0.12 oder 0.14 sind erlaubt; WARN 0.19 heißt, dass schon eine Kontaktdatei da ist; Claude nennt es. Kein echter Pfad und kein Kontoname im Protokoll. Jeder weitere FAIL: nicht tauschen, melden.
    **Wahrscheinlichste Bedienfehler:** ohne Administratorrechte gestartet (FAIL 0.0b) oder `-Tasks` ohne Anführungszeichen um die Liste (FAIL 0.6).
 7. **[Claude]** `-BackupTo` vorschlagen (Ordner auf einem verschlüsselten Datenträger, [betrieb.md](betrieb.md) 2.2). Default: mit Sicherung, einverstanden?
 
@@ -160,7 +160,7 @@ Protokoll: `<Ordner des Programms>\D26_teilC.txt`.
 | C.2 | OK `doctor` nennt mehr als 0 Adressen mit Namen, dazu die Zahl der mehrdeutigen Adressen und übersprungenen Karten |
 | C.3, C.4 | OK `from_contact` steht in allen drei Ausgaben, überall derselbe Name |
 | C.5 | OK `from` ist unverändert |
-| C.6 | OK die Suche nach dem Kontaktnamen findet die Nachricht. WARN, wenn der Name unter 3 Zeichen hat oder ein Anführungszeichen enthält |
+| C.6 | OK die Suche nach dem Kontaktnamen findet die Nachricht. WARN, wenn der Name unter 3 Zeichen hat (`ae` und `oe` zählen als eines) oder ein Anführungszeichen enthält |
 | C.6b | nur als WARN: Die Mail nennt den Namen schon selbst, C.6 beweist dann nichts |
 | C.9 | nur nach einem FAIL: OK die Datei ist wieder weg |
 
@@ -218,4 +218,4 @@ Teil A und B legen außer dem Protokoll keine Dateien an. Nach Teil C die Vorlag
 
 - Parser-Probe unter 5.1, Aufgabenplanung, Prozessliste, Rechteprüfung, `Start-Process`.
 - Ob ein echter Export aus Google Kontakte so aufgebaut ist wie angenommen (Teil C, C.2: Zahl der Adressen, der mehrdeutigen Adressen und der übersprungenen Karten).
-- Ob eine Kontaktdatei mit Umlauten im Kontonamen oder im Pfad unter Windows gefunden wird (Teil C).
+- Ob eine Kontaktdatei mit Umlauten im Pfad unter Windows gefunden wird (Teil C).
