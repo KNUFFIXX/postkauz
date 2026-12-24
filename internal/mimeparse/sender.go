@@ -25,31 +25,42 @@ var wholeAddrRe = regexp.MustCompile(`^` + addrRe.String() + `$`)
 //     gilt der Inhalt nach dem letzten davon, und er muss ganz eine Adresse
 //     sein. Steht nach einem früheren „<“ etwas anderes mit „@“, ist offen,
 //     welche Adresse gemeint ist. Der Inhalt endet am nächsten zählenden
-//     „<“ oder „>“ oder mit dem Teil.
+//     „<“ oder „>“ oder mit dem Teil; Text hinter einer inneren Klammer
+//     zählt mit (`<x <anna@example.org>@evil.invalid>`).
+//   - Ist ein "…" oder (…) nie geschlossen, darf der Teil nur ein „<“
+//     haben.
 //   - Ohne „<“ muss es genau eine Adresse sein, ohne Anführungszeichen und
 //     ohne ein weiteres „@“.
 //
 // Was das nicht erfüllt, entfällt: lieber kein Absender als ein falscher.
 func (m *Message) brokenSenders(field, v string) []Address {
 	var out []Address
-	commas, marks := scanSenders(v)
+	commas, marks, open := scanSenders(v)
 	start := 0
 	for _, end := range append(commas, len(v)) {
 		part := v[start:end]
 		start = end + 1
+		if open < end && strings.Count(part, "<") > 1 {
+			continue // offen, welches „<“ noch zum Text gehört
+		}
 		var inner []string
+		addr, depth := "", 0
 		for len(marks) > 0 && marks[0] < end {
 			a, stop := marks[0], end
 			if marks = marks[1:]; len(marks) > 0 {
 				stop = min(stop, marks[0])
 			}
+			s := inAngle(v[a+1 : stop])
 			if v[a] == '<' {
-				inner = append(inner, inAngle(v[a+1:stop]))
+				addr, depth = s, depth+1
+			} else {
+				depth = max(depth-1, 0)
+			}
+			if depth > 0 {
+				inner = append(inner, s) // auch Text hinter einer inneren Klammer
 			}
 		}
-		addr := ""
 		if len(inner) > 0 {
-			addr = inner[len(inner)-1]
 			if !wholeAddrRe.MatchString(addr) || !sameAddr(inner, addr) {
 				continue
 			}
@@ -103,10 +114,11 @@ func onlyAddr(part string) string {
 }
 
 // scanSenders findet in einem Absenderkopf die trennenden Kommas und die
-// zählenden „<“ und „>“ (beide aufsteigend). Der Aufwand muss linear
+// zählenden „<“ und „>“ (beide aufsteigend); open ist die Stelle des nie
+// geschlossenen Zeichens, sonst len(v). Der Aufwand muss linear
 // bleiben, auch in brokenSenders: Der Kopf kommt von Fremden und darf bis
 // 1 MiB lang sein.
-func scanSenders(v string) (commas, marks []int) {
+func scanSenders(v string) (commas, marks []int, open int) {
 	for i := 0; i < len(v); i++ {
 		switch v[i] {
 		case ',':
@@ -123,12 +135,12 @@ func scanSenders(v string) (commas, marks []int) {
 						marks = append(marks, k)
 					}
 				}
-				return commas, marks
+				return commas, marks, i
 			}
 			i = end
 		}
 	}
-	return commas, marks
+	return commas, marks, len(v)
 }
 
 // closing ist die Stelle des schließenden Zeichens zu v[i] ('"' oder '(',
